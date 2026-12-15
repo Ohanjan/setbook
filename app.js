@@ -467,6 +467,10 @@
       <header class="ex-head">
         <p class="eyebrow"><span class="pill">${esc(ex.group)}</span><span class="pill">${esc(ex.equip)}</span><span class="pill">${KIND[ex.kind] || 'Compound'}</span><span class="src src-${ex.src}">${srcNote}</span></p>
         <h1>${esc(ex.name)}</h1>
+        ${ex.src === 'custom' ? `<div class="own-ctl">
+          <button type="button" class="btn small" data-act="custom-edit" data-id="${esc(ex.id)}">Edit exercise</button>
+          <button type="button" class="btn small danger-quiet" data-act="del-custom" data-id="${esc(ex.id)}">Delete</button>
+        </div>` : ''}
         ${ex.sec ? `<p class="sec">Also works: ${esc(ex.sec.toLowerCase())}</p>` : ''}
         ${planControl(ex)}
         ${ex.cue ? `<p class="cue">${esc(ex.cue)}</p>` : ''}
@@ -616,7 +620,7 @@
 
       <section class="setting">
         <h2>Your exercises</h2>
-        ${db.custom.length ? `<ul class="custom-list">${db.custom.map((c) => `<li><a href="#/ex/${encodeURIComponent(c.id)}">${esc(c.name)}</a><span class="muted">${esc(c.group)}, ${esc(c.equip.toLowerCase())}</span><button type="button" class="link danger" data-act="del-custom" data-id="${esc(c.id)}">Delete</button></li>`).join('')}</ul>` : `<p class="muted">None yet.</p>`}
+        ${db.custom.length ? `<ul class="custom-list">${db.custom.map((c) => `<li><a href="#/ex/${encodeURIComponent(c.id)}">${esc(c.name)}</a><span class="muted">${esc(c.group)}, ${esc(c.equip.toLowerCase())}</span><button type="button" class="link" data-act="custom-edit" data-id="${esc(c.id)}">Edit</button><button type="button" class="link danger" data-act="del-custom" data-id="${esc(c.id)}">Delete</button></li>`).join('')}</ul>` : `<p class="muted">None yet.</p>`}
         <button type="button" class="btn" data-act="custom">Add an exercise</button>
       </section>
 
@@ -1844,7 +1848,7 @@
     const wasEdit = !!editingId;
     editingId = null;
     ui.q = ''; $('#q').value = '';
-    if (location.hash === '#/ex/' + encodeURIComponent(c.id)) route();
+    if (wasEdit || location.hash === '#/ex/' + encodeURIComponent(c.id)) route();
     else location.hash = '#/ex/' + encodeURIComponent(c.id);
     toast(wasEdit ? 'Exercise saved.' : 'Exercise added.');
   });
@@ -1972,14 +1976,20 @@
       const c = db.custom.find((x) => x.id === a.dataset.id);
       if (!c) return;
       const n = db.sessions.filter((s) => s.ex === c.id).length;
-      if (!confirm(n ? `Delete “${c.name}” and its ${n} logged session${n === 1 ? '' : 's'}?` : `Delete “${c.name}”?`)) return;
+      const inPlan = planDays().some((d) => d.items.some((it) => it.ex === c.id));
+      const also = [n ? `its ${n} logged session${n === 1 ? '' : 's'}` : '', inPlan ? 'its place in your plan' : ''].filter(Boolean).join(' and ');
+      if (!confirm(also ? `Delete “${c.name}” and ${also}? This can't be undone.` : `Delete “${c.name}”?`)) return;
+      if (inPlan) savePlan(planDays().map((d) => ({ ...d, items: d.items.filter((it) => it.ex !== c.id) })));
       db.custom = db.custom.filter((x) => x.id !== c.id);
       for (const s of db.sessions) if (s.ex === c.id) queue('s', s.id, null);
       db.sessions = db.sessions.filter((s) => s.ex !== c.id);
       if (db.prefs[c.id]) queue('p', c.id, null);
       delete db.prefs[c.id];
       queue('c', c.id, null);
-      save(); buildIndex(); renderSettings();
+      save(); buildIndex();
+      if (location.hash === '#/ex/' + encodeURIComponent(c.id)) location.hash = '#/';
+      else route();
+      toast(`Deleted “${c.name}”.`);
     } else if (act === 'wipe') {
       if (!confirm(acct.user
         ? 'Delete all sessions, custom exercises and settings from your account, on every device? Export a backup first if you might want them back.'

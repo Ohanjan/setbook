@@ -186,6 +186,7 @@ select {
 .cue { margin-top: 14px; max-width: 62ch; color: var(--ink-2); }
 .why { margin-top: 12px; max-width: 62ch; font-size: 14px; color: var(--ink-2); padding-left: 12px; border-left: 3px solid var(--good); }
 .why strong { font-weight: 650; color: var(--ink); }
+.own-ctl { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
 .plan-ctl { margin-top: 14px; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 13px; }
 .in-plan { color: var(--good); font-weight: 600; }
 .mini-select { height: 30px; font-size: 13px; font-weight: 550; }
