@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap">
   <!-- ?v= forces browsers to fetch new copies after an update. Change it whenever styles.css, app.js or data/ change. -->
-  <link rel="stylesheet" href="styles.css?v=2026-12-15h">
+  <link rel="stylesheet" href="styles.css?v=2026-12-15i">
 </head>
 <body>
   <header class="topbar">
@@ -105,7 +105,7 @@
         <label class="field">Username
           <input name="username" required minlength="3" maxlength="20" pattern="[a-z0-9_]{3,20}" autocomplete="username" spellcheck="false" autocapitalize="none">
         </label>
-        <label class="field">Name <span class="opt">optional</span>
+        <label class="field"><span>Name <span class="opt">optional</span></span>
           <input name="displayName" maxlength="60" autocomplete="name">
         </label>
       </div>
@@ -115,17 +115,17 @@
       <p class="form-note" id="auth-note"></p>
       <p class="form-error" id="auth-error" role="alert"></p>
       <div class="dlg-actions">
-        <p class="auth-switch" id="auth-switch"></p>
         <button type="button" class="btn" id="auth-cancel">Cancel</button>
         <button type="submit" class="btn primary" id="auth-submit">Sign in</button>
       </div>
+      <p class="auth-switch" id="auth-switch"></p>
     </form>
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="data/curated.js?v=2026-12-15h"></script>
-  <script src="data/library.js?v=2026-12-15h"></script>
-  <script src="app.js?v=2026-12-15h"></script>
+  <script src="data/curated.js?v=2026-12-15i"></script>
+  <script src="data/library.js?v=2026-12-15i"></script>
+  <script src="app.js?v=2026-12-15i"></script>
 </body>
 </html>

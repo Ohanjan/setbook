@@ -533,12 +533,14 @@ dialog h2 { font-size: 24px; font-weight: 800; font-stretch: 78%; }
 .field input:focus { outline: none; border-color: var(--ink); background: var(--surface); }
 .field select { height: 42px; font-size: 14px; color: var(--ink); background-color: var(--bg); }
 .field legend { margin-bottom: 4px; }
-.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.field-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.field input:not([type=radio]), .field select { width: 100%; min-width: 0; }
 .radio { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 14px; font-weight: 400; padding: 3px 0; }
 .radio span { color: var(--muted); font-size: 13px; margin-left: auto; }
 .radio input { accent-color: var(--accent); margin: 0; }
 .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
-.auth-switch { margin-right: auto; align-self: center; font-size: 13px; color: var(--muted); }
+.auth-switch { margin: 0; padding-top: 14px; border-top: 1px solid var(--line); text-align: center; font-size: 13px; color: var(--muted); }
+.auth-switch:empty { display: none; }
 #auth-form.no-server > .field, #auth-form.no-server > .field-row, #auth-form.no-server #auth-submit, #auth-form.no-server .auth-switch { display: none; }
 
 /* ---------- toast ---------- */
