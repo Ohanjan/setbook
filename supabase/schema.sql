@@ -22,6 +22,19 @@ $$;
 create or replace function private.valid_id(v text) returns boolean
 language sql immutable set search_path = '' as $$ select v ~ '^[A-Za-z0-9_-]{1,40}$' $$;
 
+-- Rating a user gives their own exercise: four whole numbers 1-5, nothing else.
+create or replace function private.valid_rate(r jsonb) returns boolean
+language sql immutable set search_path = '' as $$
+  select r is null or (
+    jsonb_typeof(r) = 'object'
+    and (select count(*) from jsonb_object_keys(r)) = 4
+    and not exists (
+      select 1 from unnest(array['stretch', 'stability', 'progression', 'fatigue']) k
+      where jsonb_typeof(r->k) is distinct from 'number' or (r->>k) not in ('1', '2', '3', '4', '5')
+    )
+  )
+$$;
+
 -- Plan: up to 7 days, each up to 20 exercises with 1-10 sets.
 create or replace function private.valid_plan(p jsonb) returns boolean
 language sql immutable set search_path = '' as $$
@@ -104,6 +117,7 @@ create table public.custom_exercises (
   grp     text not null check (grp in ('Chest','Back','Shoulders','Biceps','Triceps','Forearms','Quads','Hamstrings','Glutes','Calves','Core','Full body','Cardio','Other')),
   equip   text not null check (equip in ('Barbell','Dumbbell','Cable','Machine','Smith machine','Kettlebell','Band','Bodyweight','Other')),
   kind    text not null check (kind in ('c', 'i', 'b')),
+  rate    jsonb check (private.valid_rate(rate)),
   deleted boolean not null default false,
   mt      bigint not null default 0 check (mt between 0 and 4102444800000),
   rev     bigint not null default 0,
@@ -355,7 +369,7 @@ grant select, insert (name, city) on public.gyms to authenticated;
 grant select, insert, update, delete on public.gym_members to authenticated;
 grant select, insert, delete on public.follows to authenticated;
 grant usage on schema private to authenticated;
-grant execute on function private.e1rm(numeric, integer), private.valid_id(text), private.valid_plan(jsonb), private.bump_rev(uuid),
+grant execute on function private.e1rm(numeric, integer), private.valid_id(text), private.valid_plan(jsonb), private.valid_rate(jsonb), private.bump_rev(uuid),
   private.shares(uuid) to authenticated;
 
 -- ---------- API functions (called as /rest/v1/rpc/<name>) ----------
@@ -447,10 +461,12 @@ begin
           applied := applied + 1;
         end if;
       else
-        insert into public.custom_exercises (cid, name, grp, equip, kind, mt)
-        values (key, btrim(regexp_replace(coalesce(d->>'name', ''), '\s+', ' ', 'g')), d->>'group', d->>'equip', d->>'kind', m)
+        insert into public.custom_exercises (cid, name, grp, equip, kind, rate, mt)
+        values (key, btrim(regexp_replace(coalesce(d->>'name', ''), '\s+', ' ', 'g')), d->>'group', d->>'equip', d->>'kind',
+                case when jsonb_typeof(d->'rate') = 'object' then d->'rate' end, m)
         on conflict (user_id, cid) do update set
-          name = excluded.name, grp = excluded.grp, equip = excluded.equip, kind = excluded.kind, mt = excluded.mt, deleted = false;
+          name = excluded.name, grp = excluded.grp, equip = excluded.equip, kind = excluded.kind, rate = excluded.rate,
+          mt = excluded.mt, deleted = false;
         applied := applied + 1;
       end if;
 
@@ -499,7 +515,7 @@ begin
       where s.user_id = uid and s.rev > since), '[]'::jsonb),
     'custom', coalesce((
       select jsonb_agg(case when c.deleted then jsonb_build_object('id', c.cid, 'deleted', true)
-        else jsonb_build_object('id', c.cid, 'name', c.name, 'group', c.grp, 'equip', c.equip, 'kind', c.kind) end order by c.rev)
+        else jsonb_strip_nulls(jsonb_build_object('id', c.cid, 'name', c.name, 'group', c.grp, 'equip', c.equip, 'kind', c.kind, 'rate', c.rate)) end order by c.rev)
       from public.custom_exercises c where c.user_id = uid and c.rev > since), '[]'::jsonb),
     'prefs', coalesce((
       select jsonb_agg(case when p.deleted then jsonb_build_object('id', p.ex, 'deleted', true)
@@ -738,5 +754,5 @@ grant execute on function public.me(), public.sync(bigint, jsonb), public.people
   public.leaderboard(text, text, text, text) to authenticated;
 grant execute on function public.username_available(text) to anon, authenticated;
 revoke execute on all functions in schema private from public, anon;
-grant execute on function private.e1rm(numeric, integer), private.valid_id(text), private.valid_plan(jsonb), private.bump_rev(uuid),
+grant execute on function private.e1rm(numeric, integer), private.valid_id(text), private.valid_plan(jsonb), private.valid_rate(jsonb), private.bump_rev(uuid),
   private.shares(uuid), private.like_escape(text), private.my_gym() to authenticated;
