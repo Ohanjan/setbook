@@ -31,19 +31,47 @@
     plus: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>',
   };
 
+  // ---------- account state ----------
+  // Signed out, data lives under KEY. Signed in, each account has its own copy under KEY + '.u<id>',
+  // which also holds the outbox of changes waiting to reach the server.
+  const WHO = 'setbook.who';
+  const API = 'api/index.php';
+  const acct = {
+    api: false,        // a Setbook API answered on this origin
+    user: null,        // { id, username, displayName, share, gym, ... }
+    csrf: '',
+    offline: false,
+    syncing: false,
+    lastSync: 0,
+    error: '',
+  };
+  try { acct.user = JSON.parse(localStorage.getItem(WHO)) || null; } catch (e) { acct.user = null; }
+  const storeKey = () => (acct.user ? `${KEY}.u${acct.user.id}` : KEY);
+
   // ---------- storage ----------
-  function load() {
+  function load(key = storeKey()) {
     try {
-      const d = JSON.parse(localStorage.getItem(KEY));
-      if (d && d.v === 1) return { unit: 'kg', sessions: [], custom: [], prefs: {}, ...d };
+      const d = JSON.parse(localStorage.getItem(key));
+      if (d && d.v === 1) return { unit: 'kg', sessions: [], custom: [], prefs: {}, outbox: [], rev: 0, ...d };
     } catch (e) { /* fall through */ }
-    return { v: 1, unit: 'kg', sessions: [], custom: [], prefs: {} };
+    return { v: 1, unit: 'kg', sessions: [], custom: [], prefs: {}, outbox: [], rev: 0 };
   }
   let db = load();
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(db)); return true; }
+    try { localStorage.setItem(storeKey(), JSON.stringify(db)); return true; }
     catch (e) { toast('Could not save. Browser storage is full or blocked.'); return false; }
   }
+
+  // Queue a change for the server. k: 's' session, 'c' custom exercise, 'p' exercise settings, 'u' unit.
+  // d is the item, or null to delete it. A newer change to the same item replaces the queued one.
+  function queue(k, id, d) {
+    if (!acct.user) return;
+    db.outbox = db.outbox.filter((o) => !(o.k === k && o.id === id));
+    db.outbox.push({ k, id, d: d ?? null, mt: Date.now() });
+    scheduleSync();
+  }
+  const sessionOut = (s) => ({ ex: s.ex, exName: s.exName || '', date: s.date, sets: s.sets, rir: s.rir ?? null, note: s.note || '', t: s.t || Date.now() });
+  const customOut = (c) => ({ name: c.name, group: c.group, equip: c.equip, kind: c.kind });
   const toU = (kg) => (db.unit === 'kg' ? kg : kg * LB);
   const fromU = (v) => (db.unit === 'kg' ? v : v / LB);
   // Display rounding: kg to 0.01, lb to the nearest 0.5 (so 60 kg shows as 132.5 lb, not 132.28)
@@ -111,7 +139,7 @@
   const topWeight = (s) => Math.max(...s.sets.map((x) => x.w));
 
   function setsSummary(sets) {
-    // "60 × 10, 10, 9 · 50 × 12"
+    // "60 × 10, 10, 9; 50 × 12"
     const parts = [];
     for (const s of sets) {
       const w = nice(toU(s.w));
@@ -119,7 +147,7 @@
       if (last && last.w === w) last.reps.push(s.r);
       else parts.push({ w, reps: [s.r] });
     }
-    return parts.map((p) => (p.w === 0 ? `BW × ${p.reps.join(', ')}` : `${fmt(p.w)} × ${p.reps.join(', ')}`)).join(' · ');
+    return parts.map((p) => (p.w === 0 ? `BW × ${p.reps.join(', ')}` : `${fmt(p.w)} × ${p.reps.join(', ')}`)).join('; ');
   }
 
   // ---------- progression ----------
@@ -250,7 +278,7 @@
     }
     const cur = ui.exId === e.id && !inRecent ? ' aria-current="true"' : '';
     return `<a class="row" href="#/ex/${encodeURIComponent(e.id)}"${cur}>
-      <span class="row-main"><span class="row-name">${esc(e.name)}</span><span class="row-meta">${esc(e.group)} · ${esc(e.equip)}</span></span>${right}</a>`;
+      <span class="row-main"><span class="row-name">${esc(e.name)}</span><span class="row-meta">${esc(e.group)}, ${esc(e.equip.toLowerCase())}</span></span>${right}</a>`;
   }
 
   function renderList() {
@@ -318,17 +346,65 @@
         <line class="grid" x1="${pl}" x2="${W - pr}" y1="${y(min)}" y2="${y(min)}"/>
         <polyline points="${line}"/>${dots}
       </svg>
-      <div class="chart-scale"><span>Low ${fmt(Math.round(Math.min(...vals) * 10) / 10)} · High ${fmt(Math.round(Math.max(...vals) * 10) / 10)}</span><span>Last ${pts.length} sessions</span></div>
+      <div class="chart-scale"><span>Low ${fmt(Math.round(Math.min(...vals) * 10) / 10)}, high ${fmt(Math.round(Math.max(...vals) * 10) / 10)}</span><span>Last ${pts.length} sessions</span></div>
     </figure>`;
   }
 
+  function planControl(ex) {
+    const days = planDays();
+    const on = days.filter((d) => d.items.some((it) => it.ex === ex.id));
+    return `<div class="plan-ctl">
+      ${on.length ? `<span class="in-plan">In your plan on ${on.map((d) => esc(d.name)).join(' and ')}</span>` : ''}
+      <label class="sr" for="plan-add-ex">Add ${esc(ex.name)} to a plan day</label>
+      <select class="mini-select" id="plan-add-ex" data-plan-add="${esc(ex.id)}">
+        <option value="">${on.length ? 'Add to another day…' : 'Add to plan…'}</option>
+        ${days.filter((d) => !on.includes(d)).map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}
+        ${days.length < 7 ? '<option value="new">New day</option>' : ''}
+      </select>
+    </div>`;
+  }
+
+  // Home: today's plan day with the next target for each exercise, or a nudge to build a plan.
+  const home = { day: null };
   function renderEmptyDetail() {
+    const days = planDays();
+    if (days.length) {
+      const day = days.find((d) => d.id === home.day) || days[0];
+      home.day = day.id;
+      const rows = day.items.map((it) => {
+        const ex = BY_ID.get(it.ex);
+        if (!ex) return '';
+        const hist = sessionsFor(ex.id);
+        const sug = suggest(ex, hist);
+        const doneToday = hist[0] && hist[0].date === today();
+        const target = sug ? (sug.w ? `${fmt(sug.w)} ${db.unit} × ${sug.reps[0]}` : `${sug.reps[0]} reps`) : 'First time';
+        return `<li${doneToday ? ' class="done"' : ''}><a href="#/ex/${encodeURIComponent(ex.id)}">
+          <span class="today-name">${esc(ex.name)}</span>
+          <span class="today-sets">${it.sets} sets</span>
+          <span class="today-target${sug && !doneToday ? '' : ' quiet'}">${doneToday ? 'Logged today' : esc(target)}</span>
+        </a></li>`;
+      }).join('');
+      $('#detail').innerHTML = `<div class="home">
+        <div class="home-head">
+          <h1>${esc(day.name)}</h1>
+          ${days.length > 1 ? `<div class="seg day-pick" role="group" aria-label="Plan day">${days.map((d) => `<button type="button" data-act="home-day" data-day="${esc(d.id)}" aria-pressed="${d.id === day.id}">${esc(d.name)}</button>`).join('')}</div>` : ''}
+        </div>
+        ${day.items.length ? `<ul class="today">${rows}</ul>` : `<p class="muted">No exercises on this day yet. <a href="#/plan">Edit your plan</a>.</p>`}
+        <p class="home-foot"><a href="#/plan">Edit plan</a></p>
+      </div>`;
+      return;
+    }
+    renderStartDetail();
+  }
+
+  function renderStartDetail() {
     const seen = new Set();
     const recent = [...db.sessions].sort((a, b) => b.date.localeCompare(a.date) || b.t - a.t)
       .filter((s) => !seen.has(s.ex) && seen.add(s.ex) && BY_ID.has(s.ex)).slice(0, 4);
     $('#detail').innerHTML = `<div class="empty">
       <h1>Pick an exercise</h1>
       <p>Search the library on the left, log your sets, and Setbook works out what to lift next time.</p>
+      <p class="start-plan"><a class="btn" href="#/plan">Build a training plan</a> <span class="muted">so this page shows what to train today.</span></p>
       ${recent.length ? `<h2>Pick up where you left off</h2><ul class="resume">${recent.map((s) => {
         const e = BY_ID.get(s.ex);
         return `<li><a href="#/ex/${encodeURIComponent(e.id)}"><span>${esc(e.name)}</span><span class="muted">${fmtDate(s.date)}</span></a></li>`;
@@ -352,12 +428,17 @@
     const u = db.unit;
     const srcNote = { research: 'Research-backed', trending: 'Trending', classic: 'Classic', library: 'Open library', custom: 'Your exercise' }[ex.src];
 
+    const load = sug && sug.w && ex.equip === 'Barbell' ? loadBar(sug.w, u) : null;
     const next = sug
       ? `<div class="next-main">
           <span class="next-w">${sug.w ? `${fmt(sug.w)}<small>${u}</small>` : 'Bodyweight'}</span>
-          <span class="next-reps"><span class="muted">×</span> ${sug.reps.join(' · ')} <small>reps</small></span>
+          <span class="next-reps"><span class="muted">×</span> ${sug.reps.join(', ')} <small>reps</small></span>
           <span class="dir dir-${sug.dir}">${{ up: 'Increase', reps: 'Add reps', hold: 'Hold', down: 'Reset' }[sug.dir]}</span>
         </div>
+        ${load && load.plates.length ? `<figure class="load">
+          ${barbellSvg(load, u)}
+          <figcaption>Each side: <strong>${load.plates.map((p) => fmt(p.w)).join(' + ')}</strong> ${u}${load.rest ? `, plus ${fmt(load.rest)} ${u} you'll need small plates for` : ''} <span class="muted">on a ${load.bar} ${u} bar</span></figcaption>
+        </figure>` : ''}
         <p class="reason">${esc(sug.text)}</p>`
       : `<p class="reason">No sessions yet. Log what you lift today and the target for next time shows up here.</p>`;
 
@@ -372,7 +453,7 @@
       const bw = topWeight(s) === 0;
       return `<tr>
         <td class="h-date">${fmtDate(s.date)}</td>
-        <td class="h-sets">${setsSummary(s.sets)}${s.rir != null ? ` <span class="muted nowrap">· ${s.rir >= 3 ? '3+' : s.rir} left</span>` : ''}${s.note ? `<div class="h-note">${esc(s.note)}</div>` : ''}</td>
+        <td class="h-sets">${setsSummary(s.sets)}${s.rir != null ? ` <span class="muted nowrap">${s.rir >= 3 ? '3+' : s.rir} in reserve</span>` : ''}${s.note ? `<div class="h-note">${esc(s.note)}</div>` : ''}</td>
         <td class="h-e1">${bw ? s.sets.reduce((a, x) => a + x.r, 0) + ' reps' : fmt(Math.round(toU(bestE1(s)) * 10) / 10)}</td>
         <td><button type="button" class="icon-btn" data-act="del-session" data-id="${esc(s.id)}" aria-label="Delete session from ${fmtDate(s.date)}">${ICON.x}</button></td>
       </tr>`;
@@ -381,9 +462,10 @@
     $('#detail').innerHTML = `
       <a class="back" href="#/">${ICON.back}Exercises</a>
       <header class="ex-head">
-        <p class="eyebrow">${esc(ex.group)} · ${esc(ex.equip)} · ${KIND[ex.kind] || 'Compound'}<span class="src src-${ex.src}">${srcNote}</span></p>
+        <p class="eyebrow"><span class="pill">${esc(ex.group)}</span><span class="pill">${esc(ex.equip)}</span><span class="pill">${KIND[ex.kind] || 'Compound'}</span><span class="src src-${ex.src}">${srcNote}</span></p>
         <h1>${esc(ex.name)}</h1>
         ${ex.sec ? `<p class="sec">Also works: ${esc(ex.sec.toLowerCase())}</p>` : ''}
+        ${planControl(ex)}
         ${ex.cue ? `<p class="cue">${esc(ex.cue)}</p>` : ''}
         ${ex.why ? `<p class="why"><strong>Why it's on the list.</strong> ${esc(ex.why)}</p>` : ''}
       </header>
@@ -391,7 +473,7 @@
       <section class="block next">
         <div class="block-head">
           <h2>Next session</h2>
-          <button type="button" class="link small" data-act="toggle-prefs" aria-expanded="false">${p.lo}–${p.hi} reps · +${fmt(p.inc)} ${u} steps</button>
+          <button type="button" class="link small" data-act="toggle-prefs" aria-expanded="false">${p.lo}–${p.hi} reps, ${fmt(p.inc)} ${u} steps</button>
         </div>
         <form class="prefs" id="prefs" hidden>
           <label>Rep range <span class="pair"><input class="num" name="lo" inputmode="numeric" value="${p.lo}" aria-label="Lowest reps"> – <input class="num" name="hi" inputmode="numeric" value="${p.hi}" aria-label="Highest reps"></span></label>
@@ -416,7 +498,7 @@
           <legend>Reps left in the tank on your last set <span class="muted">optional</span></legend>
           <div class="seg">${[0, 1, 2, 3].map((v) => `<button type="button" data-act="rir" data-v="${v}" aria-pressed="${d.rir === v}">${v === 3 ? '3+' : v}</button>`).join('')}</div>
         </fieldset>
-        <textarea id="log-note" rows="2" placeholder="Notes, e.g. belt on, felt slow off the floor" aria-label="Notes">${esc(d.note)}</textarea>
+        <textarea id="log-note" rows="2" maxlength="1000" placeholder="Notes, e.g. belt on, felt slow off the floor" aria-label="Notes">${esc(d.note)}</textarea>
         <div class="log-actions">
           <button type="button" class="btn primary" data-act="save">Save session</button>
           <span class="muted hint">Log working sets only. Leave a row empty to skip it.</span>
@@ -452,7 +534,8 @@
     const prevBest = Math.max(0, ...before.map(bestE1));
     const session = { id: uid(), ex: ex.id, exName: ex.name, date: d.date || today(), sets, rir: d.rir, note: d.note.trim(), t: Date.now() };
     db.sessions.push(session);
-    if (!save()) { db.sessions.pop(); return; }
+    queue('s', session.id, sessionOut(session));
+    if (!save()) { db.sessions.pop(); db.outbox.pop(); return; }
     delete drafts[ex.id];
     const nb = bestE1(session);
     if (before.length && nb > prevBest && topWeight(session) > 0) {
@@ -496,9 +579,12 @@
   // ---------- settings page ----------
   function renderSettings() {
     const el = $('#view-settings');
-    const bytes = new Blob([localStorage.getItem(KEY) || '']).size;
+    const bytes = new Blob([localStorage.getItem(storeKey()) || '']).size;
     el.innerHTML = `<div class="page-inner">
       <h1>Settings</h1>
+      ${accountSection()}
+
+      ${installSection()}
 
       <section class="setting">
         <h2>Units</h2>
@@ -511,7 +597,9 @@
 
       <section class="setting">
         <h2>Your data</h2>
-        <p class="muted">Everything is saved in this browser only (${db.sessions.length} sessions, ${(bytes / 1024).toFixed(1)} KB). Clearing site data or switching devices loses it, so export a backup now and then.</p>
+        <p class="muted">${acct.user
+          ? `Your log (${db.sessions.length} sessions) is kept on this browser, so it works offline, and synced to your account.`
+          : `Everything is saved in this browser only (${db.sessions.length} sessions, ${(bytes / 1024).toFixed(1)} KB). Clearing site data or switching devices loses it, so export a backup now and then.`}</p>
         <div class="btn-row">
           <button type="button" class="btn" data-act="export">Export backup</button>
           <label class="btn">Import backup<input type="file" accept="application/json,.json" id="import-file" hidden></label>
@@ -520,13 +608,13 @@
 
       <section class="setting">
         <h2>Your exercises</h2>
-        ${db.custom.length ? `<ul class="custom-list">${db.custom.map((c) => `<li><a href="#/ex/${encodeURIComponent(c.id)}">${esc(c.name)}</a><span class="muted">${esc(c.group)} · ${esc(c.equip)}</span><button type="button" class="link danger" data-act="del-custom" data-id="${esc(c.id)}">Delete</button></li>`).join('')}</ul>` : `<p class="muted">None yet.</p>`}
+        ${db.custom.length ? `<ul class="custom-list">${db.custom.map((c) => `<li><a href="#/ex/${encodeURIComponent(c.id)}">${esc(c.name)}</a><span class="muted">${esc(c.group)}, ${esc(c.equip.toLowerCase())}</span><button type="button" class="link danger" data-act="del-custom" data-id="${esc(c.id)}">Delete</button></li>`).join('')}</ul>` : `<p class="muted">None yet.</p>`}
         <button type="button" class="btn" data-act="custom">Add an exercise</button>
       </section>
 
       <section class="setting">
         <h2>Start over</h2>
-        <p class="muted">Deletes every session, custom exercise and setting from this browser.</p>
+        <p class="muted">Deletes every session, custom exercise, setting and your plan from ${acct.user ? 'your account and this browser' : 'this browser'}.</p>
         <button type="button" class="btn danger" data-act="wipe">Delete all data</button>
       </section>
 
@@ -537,16 +625,939 @@
     </div>`;
   }
 
+  // ---------- install on a phone ----------
+  let installPrompt = null; // Chrome and Edge on Android hand this over when the app can be installed
+  const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  function installSection() {
+    if (installed() || location.protocol === 'file:') return '';
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const how = installPrompt
+      ? '<button type="button" class="btn primary" data-act="install">Install Setbook</button>'
+      : ios
+        ? '<p class="muted">In Safari, tap the Share button, then Add to Home Screen.</p>'
+        : '<p class="muted">On Android, open the browser menu and choose Install app or Add to Home screen. On a computer, use the install icon in the address bar.</p>';
+    return `<section class="setting">
+        <h2>Install on your phone</h2>
+        <p class="muted">Setbook can sit on your home screen like an app, open full screen, and work with no signal at the gym.</p>
+        ${how}
+      </section>`;
+  }
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    installPrompt = e;
+    if (location.hash === '#/settings') renderSettings();
+  });
+  window.addEventListener('appinstalled', () => {
+    installPrompt = null;
+    toast('Setbook is on your home screen');
+    if (location.hash === '#/settings') renderSettings();
+  });
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+
+  // ---------- training plan ----------
+  // db.plan = { days: [{ id, name, items: [{ ex, name, sets }] }] }. Sets are working sets per session of that day.
+  const planDays = () => (db.plan && Array.isArray(db.plan.days) ? db.plan.days : []);
+  function savePlan(days) {
+    db.plan = { days };
+    queue('plan', 'plan', db.plan);
+    save();
+  }
+  const exId = (name) => 'c-' + slug(name);
+  const TEMPLATES = [
+    { key: 'full', name: 'Full body, 3 days', blurb: 'Every muscle three times a week. Good when you can train Monday, Wednesday, Friday.', days: [
+      ['Day A', [['Barbell back squat', 4], ['Barbell bench press', 4], ['Barbell row', 3], ['Romanian deadlift', 3], ['Dumbbell lateral raise', 2], ['Standing calf raise', 3], ['Hanging leg raise', 2]]],
+      ['Day B', [['Conventional deadlift', 2], ['Standing overhead press', 3], ['Pull-up', 3], ['Bulgarian split squat', 3], ['Weighted dip', 2], ['Nordic hamstring curl', 2], ['Hammer curl', 2]]],
+      ['Day C', [['Front squat', 3], ['Incline dumbbell press', 3], ['Seated cable row', 3], ['Seated leg curl', 3], ['Incline dumbbell curl', 2], ['Standing calf raise', 3], ['Cable crunch', 2]]],
+    ] },
+    { key: 'ul', name: 'Upper / lower, 4 days', blurb: 'Each muscle twice a week with room for more volume.', days: [
+      ['Upper 1', [['Barbell bench press', 4], ['Barbell row', 3], ['Standing overhead press', 2], ['Lat pulldown', 3], ['Incline dumbbell curl', 2], ['Overhead cable triceps extension', 2]]],
+      ['Lower 1', [['Barbell back squat', 4], ['Romanian deadlift', 3], ['Leg extension', 2], ['Seated leg curl', 2], ['Standing calf raise', 3], ['Cable crunch', 2]]],
+      ['Upper 2', [['Incline dumbbell press', 4], ['Chest-supported dumbbell row', 3], ['Pull-up', 3], ['Cable fly', 2], ['Cable lateral raise', 3], ['Bayesian cable curl', 2], ['Triceps pushdown', 2]]],
+      ['Lower 2', [['Conventional deadlift', 2], ['Hack squat', 4], ['Lying leg curl', 3], ['Barbell hip thrust', 3], ['Seated calf raise', 3], ['Hanging leg raise', 3]]],
+    ] },
+    { key: 'ppl', name: 'Push / pull / legs, 6 days', blurb: 'Pressing, pulling and legs on their own days, each twice a week. For people who like to train most days.', days: [
+      ['Push A', [['Barbell bench press', 3], ['Standing overhead press', 2], ['Incline dumbbell press', 3], ['Cable lateral raise', 2], ['Triceps pushdown', 3]]],
+      ['Pull A', [['Pull-up', 3], ['Barbell row', 3], ['Face pull', 2], ['Incline dumbbell curl', 3], ['Cable curl', 2]]],
+      ['Legs A', [['Barbell back squat', 3], ['Romanian deadlift', 3], ['Leg extension', 2], ['Seated leg curl', 2], ['Standing calf raise', 3], ['Hanging leg raise', 3]]],
+      ['Push B', [['Incline barbell bench press', 3], ['Cable fly', 2], ['Dumbbell lateral raise', 2], ['Overhead cable triceps extension', 3]]],
+      ['Pull B', [['Lat pulldown', 3], ['Chest-supported dumbbell row', 3], ['Seated cable row', 3], ['Bayesian cable curl', 3]]],
+      ['Legs B', [['Hack squat', 3], ['Barbell hip thrust', 3], ['Lying leg curl', 3], ['Bulgarian split squat', 2], ['Seated calf raise', 3], ['Cable crunch', 3]]],
+    ] },
+  ];
+  function useTemplate(key) {
+    const t = TEMPLATES.find((x) => x.key === key);
+    if (!t) return;
+    savePlan(t.days.map(([name, items]) => ({
+      id: 'd' + uid(), name,
+      items: items.map(([n, sets]) => ({ ex: exId(n), name: n, sets })).filter((it) => BY_ID.has(it.ex)),
+    })));
+  }
+
+  // ---------- plan guide ----------
+  // Weekly working sets per muscle: an exercise counts fully for its main muscle and half for each muscle it also works.
+  const TRACKED = ['Chest', 'Back', 'Shoulders', 'Quads', 'Hamstrings', 'Glutes', 'Biceps', 'Triceps', 'Calves', 'Core'];
+  // Ranges follow the dose-response research on weekly sets (roughly 10 to 20 hard sets for most muscles).
+  const RANGE = { Chest: [10, 20], Back: [10, 22], Shoulders: [8, 20], Quads: [10, 20], Hamstrings: [8, 18], Glutes: [6, 20], Biceps: [6, 16], Triceps: [6, 16], Calves: [6, 16], Core: [4, 16] };
+  const SEC_MAP = [
+    [/lower back|lat|upper back|mid back|rhomboid|trap|\bback\b/, 'Back'],
+    [/delt|shoulder/, 'Shoulders'], [/chest|pec/, 'Chest'], [/bicep|brachialis/, 'Biceps'], [/tricep/, 'Triceps'],
+    [/quad/, 'Quads'], [/hamstring/, 'Hamstrings'], [/glute/, 'Glutes'], [/calf|calves/, 'Calves'], [/core|abs|oblique/, 'Core'],
+  ];
+  function muscleShare(ex) {
+    const share = {};
+    const add = (g, v) => { if (TRACKED.includes(g)) share[g] = Math.max(share[g] || 0, v); };
+    if (ex.group === 'Full body') ['Quads', 'Glutes', 'Hamstrings', 'Back'].forEach((g) => add(g, 0.5));
+    else add(ex.group, 1);
+    for (const part of (ex.sec || '').toLowerCase().split(/,\s*/)) {
+      const hit = SEC_MAP.find(([re]) => re.test(part));
+      if (hit && hit[1] !== ex.group) add(hit[1], 0.5);
+    }
+    return share;
+  }
+
+  // Rough movement pattern and angle from the name, so two genuinely different movements for one muscle aren't called overlap.
+  const PATTERNS = [
+    ['vpull', /pull-?up|chin-?up|pulldown|pullover/], ['row', /row/], ['press', /press|push-?up|dip/], ['fly', /fly|pec deck|crossover/],
+    ['curl', /curl/], ['ext', /extension|pushdown|skull|kickback|jm press/], ['raise', /raise|y-raise/], ['squat', /squat|leg press/],
+    ['hinge', /deadlift|good morning|rdl|swing/], ['lunge', /lunge|split|step-up/], ['thrust', /thrust|bridge/], ['shrug', /shrug/], ['carry', /carry/],
+  ];
+  function pattern(name) {
+    const n = name.toLowerCase();
+    const p = (PATTERNS.find(([, re]) => re.test(n)) || [n])[0];
+    const angle = /incline/.test(n) ? 'incline' : /decline/.test(n) ? 'decline' : /overhead|shoulder press/.test(n) ? 'overhead' : '';
+    return p + angle;
+  }
+
+  function analyzePlan(days) {
+    const vol = Object.fromEntries(TRACKED.map((g) => [g, 0]));
+    const dayHits = Object.fromEntries(TRACKED.map((g) => [g, new Set()]));
+    const inPlan = new Set();
+    const equipUse = {};
+    const items = [];
+    for (const day of days) {
+      for (const it of day.items) {
+        const ex = BY_ID.get(it.ex);
+        inPlan.add(it.ex);
+        if (!ex) continue;
+        equipUse[ex.equip] = (equipUse[ex.equip] || 0) + 1;
+        items.push({ day, it, ex });
+        for (const [g, f] of Object.entries(muscleShare(ex))) {
+          vol[g] += it.sets * f;
+          if (f === 1) dayHits[g].add(day.id);
+        }
+      }
+    }
+    const total = items.reduce((a, x) => a + x.it.sets, 0);
+    const usedPatterns = new Set(items.map((x) => `${x.ex.group}|${pattern(x.ex.name)}`));
+    const issues = [];
+    if (!total) return { vol, issues, total };
+
+    // Pick exercises to suggest: curated ones for that muscle, not already planned, favouring equipment already in use.
+    const pick = (group, n = 2, filter = () => true) => EX
+      .filter((e) => e.src !== 'library' && e.src !== 'custom' && e.group === group && !inPlan.has(e.id) && filter(e))
+      .map((e) => [(equipUse[e.equip] || 0) * 2 + (e.src === 'research' ? 1.5 : e.src === 'classic' ? 1 : 0) + (e.kind === 'c' ? 0.5 : 0)
+        // Deadlift variations load the back but are better added as hinges than as "back work"
+        - (group === 'Back' && pattern(e.name) === 'hinge' ? 4 : 0)
+        // Prefer a movement the plan doesn't already have for this muscle
+        - (usedPatterns.has(`${group}|${pattern(e.name)}`) ? 2 : 0), e])
+      .sort((a, b) => b[0] - a[0]).slice(0, n).map((x) => x[1].id);
+    const r1 = (v) => Math.round(v * 10) / 10;
+
+    for (const g of TRACKED) {
+      const [lo, hi] = RANGE[g];
+      const v = vol[g];
+      if (v === 0) {
+        issues.push({ kind: 'add', weight: 100 + lo, group: g, title: `Add ${g.toLowerCase()} work`, text: `Nothing in your plan trains ${g.toLowerCase()}. Aim for at least ${lo} sets a week.`, suggest: pick(g) });
+      } else if (v < lo) {
+        issues.push({ kind: 'add', weight: 50 + (lo - v), group: g, title: `More ${g.toLowerCase()} volume`, text: `${g} gets about ${r1(v)} sets a week. Most people grow best with ${lo}–${hi}.`, suggest: pick(g) });
+      } else if (v > hi + 2) {
+        // Suggest dropping the planned exercise that leans most on this muscle, if the muscle stays in range without it.
+        const cands = items.filter((x) => muscleShare(x.ex)[g] === 1)
+          .sort((a, b) => (a.ex.kind === 'i' ? -1 : 1) - (b.ex.kind === 'i' ? -1 : 1) || b.it.sets - a.it.sets);
+        const drop = cands.find((x) => v - x.it.sets >= lo) || null;
+        issues.push({
+          kind: 'remove', weight: 40 + (v - hi), group: g, title: `${g} may be overloaded`,
+          text: `${g} gets about ${r1(v)} sets a week. Past ${hi} or so, extra sets mostly add fatigue.${drop ? ` ${drop.ex.name} on ${drop.day.name} is the easiest to drop.` : ''}`,
+          drop: drop ? { day: drop.day.id, ex: drop.it.ex } : null,
+        });
+      } else if (v >= 10 && dayHits[g].size === 1) {
+        issues.push({ kind: 'note', weight: 10, group: g, title: `Spread ${g.toLowerCase()} over two days`, text: `All your direct ${g.toLowerCase()} sets are on one day. Training a muscle twice a week tends to beat once.` });
+      }
+    }
+
+    // Balance between opposing muscles
+    const push = vol.Chest + vol.Shoulders * 0.5;
+    if (push >= 8 && vol.Back < push * 0.75 && vol.Back >= RANGE.Back[0]) {
+      issues.push({ kind: 'add', weight: 30, group: 'Back', title: 'Balance pushing with pulling', text: `You press about ${r1(push)} sets a week but pull ${r1(vol.Back)}. Extra rows help keep shoulders healthy.`, suggest: pick('Back', 2, (e) => /row|pull/i.test(e.name)) });
+    }
+    if (vol.Quads >= 8 && vol.Hamstrings > 0 && vol.Hamstrings < vol.Quads * 0.5 && vol.Hamstrings >= RANGE.Hamstrings[0]) {
+      issues.push({ kind: 'add', weight: 25, group: 'Hamstrings', title: 'Balance quads with hamstrings', text: `Quads get ${r1(vol.Quads)} sets but hamstrings only ${r1(vol.Hamstrings)}. A hinge or curl evens it out.`, suggest: pick('Hamstrings') });
+    }
+
+    // Overlap within one day: several exercises for the same muscle, same equipment and type
+    for (const day of days) {
+      const seen = new Map();
+      for (const it of day.items) {
+        const ex = BY_ID.get(it.ex);
+        if (!ex) continue;
+        const k = `${ex.group}|${ex.equip}|${pattern(ex.name)}`;
+        if (seen.has(k)) {
+          const first = seen.get(k);
+          issues.push({ kind: 'remove', weight: 20, group: ex.group, title: `Overlap on ${day.name}`, text: `${first.name} and ${ex.name} train the same muscle with the same movement and equipment. Swapping one for a different angle or tool covers more ground.`, drop: { day: day.id, ex: ex.id } });
+        } else seen.set(k, ex);
+      }
+      const daySets = day.items.reduce((a, it) => a + it.sets, 0);
+      if (daySets > 28) issues.push({ kind: 'note', weight: 15, title: `${day.name} is long`, text: `${daySets} working sets in one session. Quality usually drops after about 25; consider moving some to another day.` });
+    }
+    // Keep room for both kinds of advice: what's missing, and what's too much or doubled up
+    issues.sort((a, b) => b.weight - a.weight);
+    const adds = issues.filter((x) => x.kind === 'add').slice(0, 4);
+    const rest = issues.filter((x) => x.kind !== 'add').slice(0, 4);
+    return { vol, issues: [...adds, ...rest].sort((a, b) => b.weight - a.weight), total };
+  }
+
+  function addToPlan(ex, dayId) {
+    let days = planDays().map((d) => ({ ...d, items: [...d.items] }));
+    let day = days.find((d) => d.id === dayId);
+    if (!day) {
+      if (days.length >= 7) { toast('A plan can have up to 7 days.'); return false; }
+      day = { id: 'd' + uid(), name: `Day ${days.length + 1}`, items: [] };
+      days.push(day);
+    }
+    if (day.items.some((it) => it.ex === ex.id)) { toast(`${ex.name} is already on ${day.name}.`); return false; }
+    if (day.items.length >= 20) { toast('A day can have up to 20 exercises.'); return false; }
+    day.items.push({ ex: ex.id, name: ex.name, sets: ex.kind === 'i' ? 2 : 3 });
+    savePlan(days);
+    toast(`Added ${ex.name} to ${day.name}.`);
+    return true;
+  }
+
+  // ---------- plan page ----------
+  const planUi = { addDay: null, q: '' };
+
+  function volBars(vol) {
+    const max = Math.max(24, ...Object.values(vol));
+    return `<ul class="vol">${TRACKED.map((g) => {
+      const [lo, hi] = RANGE[g];
+      const v = Math.round(vol[g] * 10) / 10;
+      const state = v < lo ? 'low' : v > hi ? 'high' : 'ok';
+      const pct = (x) => `${Math.min(100, (x / max) * 100).toFixed(1)}%`;
+      return `<li class="vol-row vol-${state}">
+        <span class="vol-name">${g}</span>
+        <span class="vol-track" aria-hidden="true"><span class="vol-band" style="left:${pct(lo)};width:calc(${pct(hi)} - ${pct(lo)})"></span><span class="vol-fill" style="width:${pct(v)}"></span></span>
+        <span class="vol-n">${fmt(v)}</span>
+        <span class="sr">${v} sets a week, target ${lo} to ${hi}</span>
+      </li>`;
+    }).join('')}</ul>`;
+  }
+
+  function issueHtml(is, days) {
+    const sug = (is.suggest || []).map((id) => BY_ID.get(id)).filter(Boolean);
+    const dayOpts = days.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('');
+    return `<li class="issue issue-${is.kind}">
+      <h3>${esc(is.title)}</h3>
+      <p>${esc(is.text)}</p>
+      ${sug.length ? `<ul class="issue-sug">${sug.map((e) => `<li>
+          <a href="#/ex/${encodeURIComponent(e.id)}">${esc(e.name)}</a>
+          <span class="muted">${esc(e.equip.toLowerCase())}</span>
+          <label class="sr" for="add-${esc(e.id)}">Add ${esc(e.name)} to</label>
+          <select class="mini-select" id="add-${esc(e.id)}" data-plan-add="${esc(e.id)}"><option value="">Add to…</option>${dayOpts}</select>
+        </li>`).join('')}</ul>` : ''}
+      ${is.drop ? `<button type="button" class="link small" data-act="plan-drop" data-day="${esc(is.drop.day)}" data-ex="${esc(is.drop.ex)}">Remove ${esc((BY_ID.get(is.drop.ex) || {}).name || 'it')} from ${esc((days.find((d) => d.id === is.drop.day) || {}).name || 'that day')}</button>` : ''}
+    </li>`;
+  }
+
+  function renderPlan() {
+    const el = $('#view-plan');
+    const days = planDays();
+    if (!days.length) {
+      el.innerHTML = `<div class="page-inner wide">
+        <h1>Plan</h1>
+        <p class="lead">Lay out your training week. Setbook counts the sets each muscle gets and tells you what to add or drop.</p>
+        <h2 class="sub">Start from a template</h2>
+        <ul class="templates">${TEMPLATES.map((t) => `<li>
+          <button type="button" class="template" data-act="plan-template" data-key="${t.key}">
+            <span class="template-name">${esc(t.name)}</span>
+            <span class="template-blurb">${esc(t.blurb)}</span>
+            <span class="template-days">${t.days.map(([n, items]) => `${esc(n)}: ${items.length} exercises`).join('<br>')}</span>
+          </button></li>`).join('')}</ul>
+        <p class="muted">Or <button type="button" class="link" data-act="plan-add-day">start with an empty day</button> and add exercises from the library.</p>
+      </div>`;
+      return;
+    }
+    const a = analyzePlan(days);
+    const results = planUi.addDay && planUi.q.trim() ? (() => { const keep = ui.q; ui.q = planUi.q; const r = filtered().slice(0, 8); ui.q = keep; return r; })() : [];
+    el.innerHTML = `<div class="page-inner wide plan-page">
+      <div class="plan-main">
+        <div class="plan-head">
+          <h1>Plan</h1>
+          <p class="muted">${days.length} day${days.length === 1 ? '' : 's'}, ${a.total} working sets a week.</p>
+        </div>
+        ${days.map((d, di) => `<section class="plan-day" data-day="${esc(d.id)}">
+          <div class="plan-day-head">
+            <input class="day-name" value="${esc(d.name)}" maxlength="30" aria-label="Day name" data-day-name="${esc(d.id)}">
+            <span class="muted small">${d.items.reduce((s, it) => s + it.sets, 0)} sets</span>
+            <button type="button" class="icon-btn" data-act="plan-del-day" data-day="${esc(d.id)}" aria-label="Delete ${esc(d.name)}">${ICON.x}</button>
+          </div>
+          ${d.items.length ? `<ol class="plan-items">${d.items.map((it, i) => {
+            const ex = BY_ID.get(it.ex);
+            return `<li>
+              <a class="plan-ex" href="#/ex/${encodeURIComponent(it.ex)}">${esc(ex ? ex.name : it.name)}<span class="muted">${ex ? esc(ex.group) : ''}</span></a>
+              <span class="stepper" role="group" aria-label="Sets for ${esc(ex ? ex.name : it.name)}">
+                <button type="button" data-act="plan-sets" data-day="${esc(d.id)}" data-i="${i}" data-d="-1" aria-label="One set fewer"${it.sets <= 1 ? ' disabled' : ''}>−</button>
+                <span>${it.sets} <small>sets</small></span>
+                <button type="button" data-act="plan-sets" data-day="${esc(d.id)}" data-i="${i}" data-d="1" aria-label="One set more"${it.sets >= 10 ? ' disabled' : ''}>+</button>
+              </span>
+              <button type="button" class="icon-btn" data-act="plan-rm" data-day="${esc(d.id)}" data-i="${i}" aria-label="Remove ${esc(ex ? ex.name : it.name)}">${ICON.x}</button>
+            </li>`;
+          }).join('')}</ol>` : `<p class="muted small">No exercises yet.</p>`}
+          ${planUi.addDay === d.id ? `<div class="plan-add">
+              <input id="plan-q" type="search" placeholder="Search exercises to add" autocomplete="off" value="${esc(planUi.q)}" aria-label="Search exercises to add to ${esc(d.name)}">
+              ${results.length ? `<ul class="plan-results">${results.map((e) => `<li><button type="button" data-act="plan-pick" data-day="${esc(d.id)}" data-ex="${esc(e.id)}">${esc(e.name)}<span class="muted">${esc(e.group)}, ${esc(e.equip.toLowerCase())}</span></button></li>`).join('')}</ul>` : ''}
+              <button type="button" class="link small" data-act="plan-add-close">Done</button>
+            </div>`
+            : `<button type="button" class="add-set" data-act="plan-add-open" data-day="${esc(d.id)}">${ICON.plus}Add exercise</button>`}
+        </section>`).join('')}
+        <div class="btn-row">
+          ${days.length < 7 ? `<button type="button" class="btn" data-act="plan-add-day">Add a day</button>` : ''}
+          <button type="button" class="btn danger-quiet" data-act="plan-clear">Clear plan</button>
+        </div>
+      </div>
+      <aside class="plan-guide" aria-label="Plan guide">
+        <h2>Weekly sets per muscle</h2>
+        <p class="muted small">The shaded part of each bar is the usual target range.</p>
+        ${volBars(a.vol)}
+        <h2>Suggestions</h2>
+        ${a.issues.length ? `<ul class="issues">${a.issues.map((is) => issueHtml(is, days)).join('')}</ul>`
+          : `<p class="all-good">Every muscle is in its target range and nothing overlaps. Run it for a few weeks and let the numbers move.</p>`}
+      </aside>
+    </div>`;
+    if (planUi.addDay) {
+      const q = $('#plan-q');
+      if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+    }
+  }
+
+  function planEdit(fn) {
+    const days = planDays().map((d) => ({ ...d, items: d.items.map((it) => ({ ...it })) }));
+    fn(days);
+    savePlan(days);
+    renderPlan();
+  }
+
+  // ---------- plate math ----------
+  const PLATES = { kg: [[25, 'red'], [20, 'blue'], [15, 'yellow'], [10, 'green'], [5, 'white'], [2.5, 'black'], [1.25, 'chrome']],
+                   lb: [[45, 'blue'], [35, 'yellow'], [25, 'green'], [10, 'white'], [5, 'black'], [2.5, 'chrome']] };
+  const PLATE_H = { 25: 100, 20: 100, 15: 88, 10: 76, 5: 58, 2.5: 46, 1.25: 38, 45: 100, 35: 90 };
+  function loadBar(total, unit) {
+    const bar = unit === 'kg' ? 20 : 45;
+    let side = (total - bar) / 2;
+    if (side < 0) return null;
+    const plates = [];
+    for (const [w, color] of PLATES[unit]) {
+      while (side >= w - 1e-6 && plates.length < 12) { plates.push({ w, color }); side -= w; }
+    }
+    return { bar, plates, rest: Math.round(side * 100) / 100 };
+  }
+  function barbellSvg(load, unit) {
+    const W = 420, H = 112, cy = H / 2;
+    // Plates stack outward from each collar: heaviest innermost, like on a real bar.
+    let o = 0;
+    const right = [];
+    for (const p of load.plates) {
+      const w = p.w >= 20 || (unit === 'lb' && p.w >= 35) ? 15 : p.w >= 10 ? 12 : 9;
+      const h = PLATE_H[p.w] || 34;
+      if (o + w > 112) break;
+      right.push(`<rect class="plate plate-${p.color}" x="${114 - o - w}" y="${cy - h / 2}" width="${w}" height="${h}" rx="2"/>`);
+      right.push(`<rect class="plate plate-${p.color}" x="${W - 114 + o}" y="${cy - h / 2}" width="${w}" height="${h}" rx="2"/>`);
+      o += w + 2;
+    }
+    return `<svg class="barbell" viewBox="0 0 ${W} ${H}" role="img" aria-label="Plates per side: ${load.plates.map((p) => fmt(p.w)).join(', ') || 'none'}">
+      <rect class="bar-shaft" x="40" y="${cy - 3}" width="${W - 80}" height="6" rx="1"/>
+      <rect class="bar-collar" x="${116}" y="${cy - 9}" width="8" height="18" rx="1"/>
+      <rect class="bar-collar" x="${W - 124}" y="${cy - 9}" width="8" height="18" rx="1"/>
+      <rect class="bar-sleeve" x="0" y="${cy - 5}" width="118" height="10" rx="2"/>
+      <rect class="bar-sleeve" x="${W - 118}" y="${cy - 5}" width="118" height="10" rx="2"/>
+      ${right.join('')}
+    </svg>`;
+  }
+
+  // ---------- server ----------
+  class ApiError extends Error {
+    constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+  }
+
+  // Every call checks that the answer really came from the Setbook API. On static hosting (GitHub Pages)
+  // or file://, there is none, and the app stays in signed-out, local-only mode.
+  async function api(a, { body, query } = {}, retried = false) {
+    const qs = new URLSearchParams({ a, ...(query || {}) });
+    const opt = { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } };
+    if (body !== undefined) {
+      opt.method = 'POST';
+      opt.headers['Content-Type'] = 'application/json';
+      opt.headers['X-CSRF-Token'] = acct.csrf;
+      opt.body = JSON.stringify(body);
+    }
+    let res;
+    try { res = await fetch(`${API}?${qs}`, opt); } catch (e) { throw new ApiError(0, 'network', 'No connection.'); }
+    let data = null;
+    if ((res.headers.get('content-type') || '').includes('application/json')) {
+      try { data = await res.json(); } catch (e) { data = null; }
+    }
+    if (!data || data.app !== 'setbook') throw new ApiError(res.status, 'no_api', 'There is no Setbook server here.');
+    if (data.csrf) acct.csrf = data.csrf;
+    if (data.ok) return data;
+    if (data.error === 'csrf' && body !== undefined && !retried) {
+      // Token went stale (server restarted or session expired): fetch a fresh one and try once more.
+      const me = await api('me');
+      if (acct.user && !me.user) { signedOut(); throw new ApiError(401, 'auth', 'You were signed out.'); }
+      return api(a, { body, query }, true);
+    }
+    if (data.error === 'auth' && acct.user) signedOut();
+    throw new ApiError(res.status, data.error, data.message || 'Something went wrong.');
+  }
+
+  function setUser(user) {
+    const before = storeKey();
+    acct.user = user ? { id: user.id, username: user.username, displayName: user.displayName, email: user.email, share: user.share, gym: user.gym } : null;
+    if (acct.user) localStorage.setItem(WHO, JSON.stringify(acct.user)); else localStorage.removeItem(WHO);
+    if (storeKey() !== before) {
+      if (acct.user) adoptGuestData(acct.user);
+      db = load();
+      for (const k of Object.keys(drafts)) delete drafts[k];
+      buildIndex();
+      syncUnitButtons();
+    }
+    renderAccount();
+  }
+
+  function signedOut() {
+    if (!acct.user) return;
+    setUser(null);
+    toast('You were signed out. Sign in again to sync.');
+    route();
+  }
+
+  // First sign-in on this browser: copy the signed-out log into the account and queue all of it for upload.
+  // The signed-out log is then marked as claimed, so a different account signing in here starts empty.
+  function adoptGuestData(user) {
+    const k = `${KEY}.u${user.id}`;
+    if (localStorage.getItem(k)) return;
+    const guest = load(KEY);
+    const mine = { v: 1, unit: guest.unit, sessions: [], custom: [], prefs: {}, outbox: [], rev: 0 };
+    const hasData = guest.sessions.length || guest.custom.length || Object.keys(guest.prefs).length || (guest.plan && guest.plan.days && guest.plan.days.length);
+    if (hasData && (!guest.claimedBy || guest.claimedBy === user.id)) {
+      const mt = Date.now();
+      mine.sessions = guest.sessions;
+      mine.custom = guest.custom;
+      mine.prefs = guest.prefs;
+      mine.outbox = [
+        ...guest.custom.map((c) => ({ k: 'c', id: c.id, d: customOut(c), mt })),
+        ...guest.sessions.map((s) => ({ k: 's', id: s.id, d: sessionOut(s), mt })),
+        ...Object.entries(guest.prefs).map(([id, p]) => ({ k: 'p', id, d: p, mt })),
+      ];
+      if (guest.plan && guest.plan.days && guest.plan.days.length) {
+        mine.plan = guest.plan;
+        mine.outbox.push({ k: 'plan', id: 'plan', d: guest.plan, mt });
+      }
+      guest.claimedBy = user.id;
+      localStorage.setItem(KEY, JSON.stringify(guest));
+      acct.imported = guest.sessions.length;
+    }
+    localStorage.setItem(k, JSON.stringify(mine));
+  }
+
+  // ---------- sync ----------
+  let syncTimer;
+  function scheduleSync(ms = 1200) {
+    if (!acct.user || !acct.api) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(sync, ms);
+  }
+
+  const sessionSig = (s) => JSON.stringify([s.ex, s.exName || '', s.date, s.sets.map((x) => [+x.w, +x.r]), s.rir ?? null, s.note || '', s.t]);
+
+  function applyPull(res) {
+    const pending = new Set(db.outbox.map((o) => `${o.k}:${o.id}`));
+    let changed = false;
+
+    const sess = new Map(db.sessions.map((s) => [s.id, s]));
+    for (const r of res.sessions) {
+      if (pending.has('s:' + r.id)) continue;
+      const old = sess.get(r.id);
+      if (r.deleted) { if (old) { sess.delete(r.id); changed = true; } continue; }
+      const s = { id: r.id, ex: r.ex, exName: r.exName, date: r.date, sets: r.sets, rir: r.rir, note: r.note, t: r.t };
+      if (!old || sessionSig(old) !== sessionSig(s)) { sess.set(r.id, s); changed = true; }
+    }
+    db.sessions = [...sess.values()];
+
+    const cus = new Map(db.custom.map((c) => [c.id, c]));
+    for (const r of res.custom) {
+      if (pending.has('c:' + r.id)) continue;
+      const old = cus.get(r.id);
+      if (r.deleted) { if (old) { cus.delete(r.id); changed = true; } continue; }
+      const c = { id: r.id, name: r.name, group: r.group, sec: '', equip: r.equip, kind: r.kind };
+      if (!old || JSON.stringify(customOut(old)) !== JSON.stringify(customOut(c))) { cus.set(r.id, c); changed = true; }
+    }
+    db.custom = [...cus.values()];
+
+    for (const r of res.prefs) {
+      if (pending.has('p:' + r.id)) continue;
+      const old = db.prefs[r.id];
+      if (r.deleted) { if (old) { delete db.prefs[r.id]; delete drafts[r.id]; changed = true; } continue; }
+      const p = { lo: r.lo, hi: r.hi, inc: r.inc, incUnit: r.incUnit };
+      if (!old || JSON.stringify(old) !== JSON.stringify(p)) { db.prefs[r.id] = p; delete drafts[r.id]; changed = true; }
+    }
+
+    if ('plan' in res && !pending.has('plan:plan') && JSON.stringify(res.plan || null) !== JSON.stringify(db.plan || null)) {
+      db.plan = res.plan || null;
+      changed = true;
+    }
+
+    if (!pending.has('u:unit') && (res.unit === 'kg' || res.unit === 'lb') && res.unit !== db.unit) {
+      db.unit = res.unit;
+      for (const k of Object.keys(drafts)) delete drafts[k];
+      changed = true;
+    }
+    db.rev = res.rev;
+    return changed;
+  }
+
+  async function sync() {
+    if (!acct.user || !acct.api || acct.syncing) return;
+    acct.syncing = true;
+    renderSyncStatus();
+    const key = storeKey();
+    let changed = false;
+    let dropped = 0;
+    try {
+      for (let round = 0; round < 200; round++) {
+        const batch = db.outbox.slice(0, 200);
+        try {
+          const res = await api('sync', { body: { since: db.rev || 0, ops: batch } });
+          if (storeKey() !== key) return;
+          db.outbox = db.outbox.filter((o) => !batch.includes(o));
+          changed = applyPull(res) || changed;
+        } catch (e) {
+          if (e.status !== 422 || batch.length < 2 || storeKey() !== key) throw e;
+          // One change was rejected: send them one at a time and drop only the bad ones, so the queue never jams.
+          for (const op of batch) {
+            try { changed = applyPull(await api('sync', { body: { since: db.rev || 0, ops: [op] } })) || changed; }
+            catch (e2) { if (e2.status !== 422) throw e2; dropped++; }
+            if (storeKey() !== key) return;
+            db.outbox = db.outbox.filter((o) => o !== op);
+          }
+        }
+        save();
+        if (!db.outbox.length) break;
+      }
+      acct.offline = false;
+      acct.error = '';
+      acct.lastSync = Date.now();
+      if (acct.imported) {
+        toast(`Copied ${acct.imported} session${acct.imported === 1 ? '' : 's'} from this browser into your account.`);
+        acct.imported = 0;
+      } else if (dropped) {
+        toast(`${dropped} change${dropped === 1 ? '' : 's'} could not be saved to your account and ${dropped === 1 ? 'was' : 'were'} skipped.`);
+      }
+    } catch (e) {
+      if (e.code === 'network') acct.offline = true;
+      else if (e.code !== 'auth') acct.error = e.message;
+    } finally {
+      acct.syncing = false;
+    }
+    if (storeKey() !== key) return;
+    if (changed) refreshViews();
+    renderSyncStatus();
+  }
+
+  // Re-render after data arrived from the server, without wiping out what the user is typing.
+  function refreshViews() {
+    buildIndex();
+    syncUnitButtons();
+    if (ui.view === 'train') {
+      renderList();
+      const a = document.activeElement;
+      if (!(a && $('#detail').contains(a) && a.matches('input, textarea'))) renderDetail();
+    } else if (ui.view === 'history') renderHistory();
+    else if (ui.view === 'settings') renderSettings();
+  }
+
+  // ---------- account UI ----------
+  function renderAccount() {
+    const b = $('#acct-btn');
+    b.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="7" r="3.2"/><path d="M3.8 17c.9-3.2 3.4-5 6.2-5s5.3 1.8 6.2 5"/></svg><span class="acct-label">${acct.user ? '@' + esc(acct.user.username) : 'Sign in'}</span>`;
+    b.setAttribute('aria-label', acct.user ? `Account: ${acct.user.username}` : 'Sign in');
+    renderSyncStatus();
+  }
+
+  function syncText() {
+    if (!acct.user) return '';
+    const n = db.outbox.length;
+    if (acct.syncing) return n ? `Syncing ${n} change${n === 1 ? '' : 's'}…` : 'Syncing…';
+    if (acct.offline) return n ? `Offline. ${n} change${n === 1 ? '' : 's'} will sync when you're back online.` : 'Offline. Your log still works and will sync when you reconnect.';
+    if (acct.error) return `Sync problem: ${acct.error}`;
+    if (n) return `${n} change${n === 1 ? '' : 's'} waiting to sync.`;
+    if (acct.lastSync) return `Everything is synced. Last checked ${new Date(acct.lastSync).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}.`;
+    return 'Everything is synced.';
+  }
+
+  function renderSyncStatus() {
+    const el = $('#sync-status');
+    if (el) el.textContent = syncText();
+    const b = $('#acct-btn');
+    if (b) b.classList.toggle('pending', !!(acct.user && (acct.offline || db.outbox.length)));
+  }
+
+  function accountSection() {
+    if (!acct.api) return '';
+    if (!acct.user) {
+      return `<section class="setting">
+        <h2>Account</h2>
+        <p class="muted">Sign in to back up your log, use it on more than one device, and follow friends and your gym. Your log keeps working without an account.</p>
+        ${acct.error ? `<p class="form-error">${esc(acct.error)}</p>` : ''}
+        <div class="btn-row">
+          <button type="button" class="btn primary" data-act="auth" data-mode="register">Create account</button>
+          <button type="button" class="btn" data-act="auth" data-mode="login">Sign in</button>
+        </div>
+      </section>`;
+    }
+    const u = acct.user;
+    return `<section class="setting">
+        <h2>Account</h2>
+        <p class="muted">Signed in as <strong class="ink">@${esc(u.username)}</strong>${u.email ? ` (${esc(u.email)})` : ''}.</p>
+        <p class="sync-line" id="sync-status">${esc(syncText())}</p>
+        <form class="inline-form" id="name-form">
+          <label class="field">Name shown to others<input name="displayName" maxlength="60" value="${esc(u.displayName)}" autocomplete="name"></label>
+          <button type="submit" class="btn">Save name</button>
+        </form>
+        <div class="btn-row">
+          <button type="button" class="btn" data-act="sync-now">Sync now</button>
+          <button type="button" class="btn" data-act="logout">Sign out</button>
+        </div>
+      </section>
+      <section class="setting">
+        <h2>Sharing</h2>
+        <p class="muted">When sharing is on, people who follow you and members of your gym see your sessions and appear with you on the gym leaderboard. Notes are always private.</p>
+        <div class="seg seg-wide">
+          <button type="button" data-act="share" data-v="1" aria-pressed="${!!u.share}">Share my training</button>
+          <button type="button" data-act="share" data-v="0" aria-pressed="${!u.share}">Keep it private</button>
+        </div>
+      </section>`;
+  }
+
+  // ---------- sign-in dialog ----------
+  const authDlg = $('#auth-dlg');
+  let authMode = 'login';
+  function openAuth(mode = 'login') {
+    authMode = mode;
+    const f = $('#auth-form');
+    f.reset();
+    $('#auth-error').textContent = '';
+    renderAuthMode();
+    authDlg.showModal();
+    if (acct.api) f.email.focus(); else $('#auth-cancel').focus();
+  }
+  function renderAuthMode() {
+    $('#auth-form').classList.toggle('no-server', !acct.api);
+    if (!acct.api) {
+      $('#auth-title').textContent = 'Accounts need the Setbook server';
+      $('#auth-note').textContent = location.protocol === 'file:'
+        ? 'You opened Setbook as a file, so there is no server to sign in to. Your log is saved in this browser and keeps working.'
+        : 'This copy of Setbook is running without its server, so sign-in, the community and leaderboards are off here. Your log is saved in this browser and keeps working.';
+      $('#auth-cancel').textContent = 'Close';
+      return;
+    }
+    $('#auth-cancel').textContent = 'Cancel';
+    const reg = authMode === 'register';
+    $('#auth-title').textContent = reg ? 'Create your account' : 'Sign in';
+    $$('#auth-form .reg-only').forEach((el) => { el.hidden = !reg; el.querySelectorAll('input').forEach((i) => { i.disabled = !reg; }); });
+    $('#auth-form').password.autocomplete = reg ? 'new-password' : 'current-password';
+    $('#auth-submit').textContent = reg ? 'Create account' : 'Sign in';
+    $('#auth-switch').innerHTML = reg
+      ? 'Already have an account? <button type="button" class="link" data-auth-mode="login">Sign in</button>'
+      : 'New here? <button type="button" class="link" data-auth-mode="register">Create an account</button>';
+    const guest = load(KEY);
+    const n = guest.sessions.length;
+    $('#auth-note').textContent = n && !guest.claimedBy
+      ? `The ${n} session${n === 1 ? '' : 's'} logged on this browser will be copied into your account.`
+      : '';
+  }
+  $('#auth-switch').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-auth-mode]');
+    if (!b) return;
+    authMode = b.dataset.authMode;
+    $('#auth-error').textContent = '';
+    renderAuthMode();
+  });
+  $('#auth-cancel').addEventListener('click', () => authDlg.close());
+  $('#auth-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    const btn = $('#auth-submit');
+    const err = $('#auth-error');
+    err.textContent = '';
+    const body = { email: f.email.value.trim(), password: f.password.value };
+    if (authMode === 'register') {
+      body.username = f.username.value.trim().toLowerCase();
+      body.displayName = f.displayName.value.trim();
+      body.unit = db.unit;
+      if (!/^[a-z0-9_]{3,20}$/.test(body.username)) { err.textContent = 'Usernames use 3 to 20 lowercase letters, numbers or underscores.'; f.username.focus(); return; }
+      if (body.password.length < 8) { err.textContent = 'Use at least 8 characters for the password.'; f.password.focus(); return; }
+    }
+    btn.disabled = true;
+    try {
+      if (!acct.csrf) await api('me');
+      const res = await api(authMode === 'register' ? 'register' : 'login', { body });
+      setUser(res.user);
+      authDlg.close();
+      toast(res.created ? `Welcome, ${res.user.displayName}.` : `Signed in as @${res.user.username}.`);
+      route();
+      sync();
+    } catch (e) {
+      err.textContent = e.code === 'network' ? "Can't reach the server. Check your connection." : e.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  async function logout() {
+    if (db.outbox.length) await sync();
+    const n = db.outbox.length;
+    if (n && !confirm(`${n} change${n === 1 ? " hasn't" : "s haven't"} reached the server yet. They stay on this browser and upload the next time you sign in. Sign out anyway?`)) return;
+    try { await api('logout', { body: {} }); } catch (e) { /* signing out locally still works offline */ }
+    setUser(null);
+    toast('Signed out. This browser now shows your signed-out log.');
+    route();
+  }
+
+  // ---------- community ----------
+  const comm = { tab: 'feed', feed: [], next: null, peopleQ: '', board: { scope: 'all', board: 'big3', metric: 'e1rm', window: '90' }, gymQ: '', token: 0 };
+
+  function personName(p) {
+    return `<span class="who-name">${esc(p.displayName)}</span> <span class="muted">@${esc(p.username)}</span>`;
+  }
+  function exLabel(id, name) {
+    const e = BY_ID.get(id);
+    return e && !e.orphan ? `<a href="#/ex/${encodeURIComponent(id)}">${esc(e.name)}</a>` : `<span>${esc(name || 'Exercise')}</span>`;
+  }
+
+  function renderCommunity(tab) {
+    comm.tab = tab;
+    const el = $('#view-community');
+    const tabs = [['feed', 'Feed', '#/community'], ['boards', 'Leaderboards', '#/community/boards'], ['people', 'People', '#/community/people'], ['gym', 'Gym', '#/community/gym']];
+    const head = `<h1>Community</h1>
+      <nav class="tabs" aria-label="Community">${tabs.map(([k, label, href]) => `<a href="${href}"${k === tab ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`;
+    if (!acct.api) {
+      el.innerHTML = `<div class="page-inner">${head}
+        <div class="notice"><p>The feed, leaderboards and gyms run on the Setbook server, and this copy is running without it. Your own log, plan and progress all work here.</p></div></div>`;
+      return;
+    }
+    if (!acct.user) {
+      el.innerHTML = `<div class="page-inner">${head}
+        <div class="notice"><p>Sign in to see what friends and your gym are lifting, and to share your own sessions.</p>
+        <div class="btn-row"><button type="button" class="btn primary" data-act="auth" data-mode="register">Create account</button>
+        <button type="button" class="btn" data-act="auth" data-mode="login">Sign in</button></div></div></div>`;
+      return;
+    }
+    el.innerHTML = `<div class="page-inner">${head}<div id="comm-body" class="comm-body"><p class="muted">Loading…</p></div></div>`;
+    if (tab === 'feed') loadFeed(true);
+    else if (tab === 'boards') renderBoards();
+    else if (tab === 'people') renderPeople();
+    else renderGym();
+  }
+
+  function commError(e) {
+    const body = $('#comm-body');
+    if (!body) return;
+    body.innerHTML = e.code === 'network'
+      ? `<div class="notice"><p>You're offline. The community pages need a connection; your own log keeps working.</p></div>`
+      : `<div class="notice"><p class="form-error">${esc(e.message)}</p></div>`;
+  }
+
+  async function loadFeed(reset) {
+    const tok = ++comm.token;
+    try {
+      const res = await api('feed', { query: reset || !comm.next ? {} : { before: comm.next } });
+      if (tok !== comm.token || comm.tab !== 'feed' || ui.view !== 'community') return;
+      comm.feed = reset ? res.items : comm.feed.concat(res.items);
+      comm.next = res.next;
+      renderFeed();
+    } catch (e) { if (tok === comm.token) commError(e); }
+  }
+
+  function renderFeed() {
+    const body = $('#comm-body');
+    if (!comm.feed.length) {
+      body.innerHTML = `<div class="notice"><p>Nothing here yet. Sessions you log, and those of people you follow and your gym, show up here.</p>
+        <p><a href="#/community/people">Find people to follow</a>${acct.user.gym ? '' : ' or <a href="#/community/gym">join your gym</a>'}.</p></div>`;
+      return;
+    }
+    const days = new Map();
+    for (const it of comm.feed) { if (!days.has(it.date)) days.set(it.date, []); days.get(it.date).push(it); }
+    body.innerHTML = [...days].map(([date, items]) => `<section class="day">
+        <h2>${fmtDate(date, true)}</h2>
+        <ul class="feed">${items.map((it) => {
+          const bw = it.sets.every((s) => s.w === 0);
+          const e1 = bw ? '' : `<span class="feed-e1">Est. 1RM ${fmt(Math.round(toU(it.e1rm) * 10) / 10)} ${db.unit}</span>`;
+          return `<li>
+            <div class="feed-who">${it.isMe ? '<span class="who-name">You</span>' : personName(it)}</div>
+            <div class="feed-ex">${exLabel(it.ex, it.exName)}${it.pr ? '<span class="tag tag-pr">PR</span>' : ''}</div>
+            <div class="feed-sets">${setsSummary(it.sets)}${it.rir != null ? ` <span class="muted nowrap">${it.rir >= 3 ? '3+' : it.rir} in reserve</span>` : ''}${e1}</div>
+          </li>`;
+        }).join('')}</ul></section>`).join('')
+      + (comm.next ? `<button type="button" class="more" data-act="feed-more">Show older sessions</button>` : '');
+  }
+
+  async function renderPeople() {
+    const body = $('#comm-body');
+    if (!$('#people-q')) {
+      body.innerHTML = `<div class="search people-search">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+          <input id="people-q" type="search" placeholder="Search by username or name" autocomplete="off" spellcheck="false" aria-label="Search people" value="${esc(comm.peopleQ)}">
+        </div><div id="people-list"><p class="muted">Loading…</p></div>`;
+    }
+    const tok = ++comm.token;
+    try {
+      const res = await api('people', { query: comm.peopleQ ? { q: comm.peopleQ } : {} });
+      if (tok !== comm.token || !$('#people-list')) return;
+      const list = res.people;
+      const label = comm.peopleQ
+        ? (list.length ? `${list.length} found` : 'Nobody found')
+        : `Following ${list.length}, ${res.followers} follower${res.followers === 1 ? '' : 's'}`;
+      $('#people-list').innerHTML = `<h3 class="list-label flush">${label}</h3>` + (list.length ? `<ul class="people">${list.map((p) => `<li>
+          <div class="people-main">${personName(p)}<div class="people-meta">${p.gym ? esc(p.gym) : 'No gym'}${p.share ? '' : ', private'}</div></div>
+          ${p.isMe ? '<span class="muted small">You</span>' : `<button type="button" class="btn small${p.following ? '' : ' primary'}" data-act="${p.following ? 'unfollow' : 'follow'}" data-user="${esc(p.username)}">${p.following ? 'Following' : 'Follow'}</button>`}
+        </li>`).join('')}</ul>` : (comm.peopleQ ? '' : `<p class="muted">Search for friends by their username to follow them.</p>`));
+    } catch (e) { if (tok === comm.token) commError(e); }
+  }
+
+  async function renderGym() {
+    const body = $('#comm-body');
+    const tok = ++comm.token;
+    const gym = acct.user.gym;
+    try {
+      if (!gym) {
+        const res = await api('gyms', { query: comm.gymQ ? { q: comm.gymQ } : {} });
+        if (tok !== comm.token || !$('#comm-body')) return;
+        if (!$('#gym-q')) {
+          body.innerHTML = `<p class="muted lead">Join your gym to see how you compare with the people you train next to.</p>
+            <div class="search people-search">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+              <input id="gym-q" type="search" placeholder="Search gyms by name or city" autocomplete="off" aria-label="Search gyms" value="${esc(comm.gymQ)}">
+            </div>
+            <div id="gym-list"></div>
+            <form class="inline-form gym-new" id="gym-form">
+              <h3 class="list-label flush">Not listed? Add it</h3>
+              <div class="field-row">
+                <label class="field">Gym name<input name="name" required minlength="2" maxlength="80" autocomplete="off"></label>
+                <label class="field">City<input name="city" maxlength="80" autocomplete="off"></label>
+              </div>
+              <button type="submit" class="btn">Add and join</button>
+            </form>`;
+        }
+        $('#gym-list').innerHTML = res.gyms.length
+          ? `<ul class="people">${res.gyms.map((g) => `<li><div class="people-main"><span class="who-name">${esc(g.name)}</span>
+              <div class="people-meta">${g.city ? esc(g.city) + ', ' : ''}${g.members} member${g.members === 1 ? '' : 's'}</div></div>
+              <button type="button" class="btn small" data-act="gym-join" data-id="${g.id}">Join</button></li>`).join('')}</ul>`
+          : `<p class="muted">${comm.gymQ ? 'No gyms match that search.' : 'No gyms yet. Add yours below.'}</p>`;
+        return;
+      }
+      body.innerHTML = `<div class="gym-head">
+          <div><h2>${esc(gym.name)}</h2>${gym.city ? `<p class="muted">${esc(gym.city)}</p>` : ''}</div>
+          <button type="button" class="link small" data-act="gym-leave">Leave gym</button>
+        </div><div id="board"></div>`;
+      await loadBoard('gym', tok);
+    } catch (e) { if (tok === comm.token) commError(e); }
+  }
+
+  // ---------- leaderboards ----------
+  function renderBoards() {
+    $('#comm-body').innerHTML = `<div class="seg seg-scope" role="group" aria-label="Who to compare with">
+        <button type="button" data-act="board-scope" data-v="all" aria-pressed="${comm.board.scope === 'all'}">Everyone</button>
+        <button type="button" data-act="board-scope" data-v="gym" aria-pressed="${comm.board.scope === 'gym'}">${acct.user.gym ? esc(acct.user.gym.name) : 'My gym'}</button>
+      </div><div id="board"></div>`;
+    loadBoard(comm.board.scope, ++comm.token);
+  }
+
+  async function loadBoard(scope, tok) {
+    const b = comm.board;
+    const box = $('#board');
+    if (scope === 'gym' && !acct.user.gym) {
+      box.innerHTML = `<div class="notice"><p>Join your gym to compare with the people you train next to.</p><p><a href="#/community/gym">Find your gym</a></p></div>`;
+      return;
+    }
+    try {
+      const res = await api('leaderboard', { query: { scope, board: b.board, metric: b.metric, window: b.window } });
+      if (tok !== comm.token || !$('#board')) return;
+      b.board = res.board;
+      $('#board').innerHTML = boardHtml(res, scope);
+    } catch (e) { if (tok === comm.token) commError(e); }
+  }
+
+  function boardHtml(res, scope) {
+    const b = comm.board;
+    const exName = (id) => { const e = BY_ID.get(id); return e && !e.orphan ? e.name : (res.exercises.find((x) => x.id === id) || {}).name || 'Exercise'; };
+    const opts = [['big3', 'Squat + bench + deadlift'], ['sessions', 'Most training days'], ...res.exercises.map((x) => [x.id, exName(x.id)])];
+    if (!opts.some(([id]) => id === res.board)) opts.push([res.board, exName(res.board)]);
+    const isSessions = res.board === 'sessions';
+    const label = isSessions ? 'Training days' : res.board === 'big3' ? (b.metric === 'top' ? 'Total, heaviest sets' : 'Total, est. 1RM') : (b.metric === 'top' ? 'Heaviest set' : 'Best est. 1RM');
+    const val = (r) => isSessions ? String(r.value) : `${fmt(Math.round(toU(r.value) * (res.board === 'big3' ? 1 : 10)) / (res.board === 'big3' ? 1 : 10))} <small>${db.unit}</small>`;
+    const empty = res.board === 'big3'
+      ? 'Nobody here has logged all three of squat, bench press and deadlift yet. Log the three barbell lifts to get on this board.'
+      : isSessions ? 'No sessions logged in this period yet.' : 'Nobody has logged this exercise in this period yet.';
+    return `<div class="board-controls">
+        <label class="sr" for="board-ex">Board</label>
+        <select id="board-ex">${opts.map(([id, n]) => `<option value="${esc(id)}"${id === res.board ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+        ${isSessions ? '' : `<div class="seg" role="group" aria-label="Measure">${[['e1rm', 'Est. 1RM'], ['top', 'Heaviest set']].map(([k, l]) => `<button type="button" data-act="board-metric" data-v="${k}" aria-pressed="${b.metric === k}">${l}</button>`).join('')}</div>`}
+        <div class="seg" role="group" aria-label="Period">${[['90', '90 days'], ['all', 'All time']].map(([k, l]) => `<button type="button" data-act="board-window" data-v="${k}" aria-pressed="${b.window === k}">${l}</button>`).join('')}</div>
+      </div>
+      ${res.rows.length ? `<ol class="board">${res.rows.map((r, i) => `<li class="${r.isMe ? 'me' : ''}${i < 3 ? ` podium podium-${i + 1}` : ''}">
+          <span class="rank">${i + 1}</span>
+          <span class="board-who">${r.isMe ? '<span class="who-name">You</span>' : personName(r)}${scope === 'all' && r.gym ? `<span class="board-gym">${esc(r.gym)}</span>` : ''}</span>
+          <span class="board-val">${val(r)}</span>
+        </li>`).join('')}</ol>
+        <p class="muted small board-note">${label}${isSessions ? ' with at least one logged session' : ''}${b.metric === 'e1rm' && !isSessions ? ', estimated from each lifter\'s best set with the Epley formula' : ''}. People who keep their training private are not listed.</p>`
+        : `<div class="notice"><p>${empty}</p>${b.window === '90' ? '<button type="button" class="link small" data-act="board-window" data-v="all">Show all time</button>' : ''}</div>`}`;
+  }
+
+  async function commAction(act, a) {
+    try {
+      if (act === 'follow' || act === 'unfollow') {
+        a.disabled = true;
+        await api(act, { body: { username: a.dataset.user } });
+        renderPeople();
+      } else if (act === 'gym-join') {
+        const res = await api('gym_join', { body: { id: +a.dataset.id } });
+        setUser(res.user);
+        comm.board.board = 'big3';
+        renderCommunity('gym');
+      } else if (act === 'gym-leave') {
+        if (!confirm(`Leave ${acct.user.gym.name}?`)) return;
+        const res = await api('gym_leave', { body: {} });
+        setUser(res.user);
+        renderCommunity('gym');
+      }
+    } catch (e) {
+      a.disabled = false;
+      toast(e.code === 'network' ? "You're offline." : e.message);
+    }
+  }
+
   // ---------- routing ----------
   function route() {
     const h = decodeURIComponent(location.hash.replace(/^#/, '')) || '/';
     const m = h.match(/^\/ex\/(.+)$/);
-    ui.view = h.startsWith('/history') ? 'history' : h.startsWith('/settings') ? 'settings' : 'train';
+    ui.view = h.startsWith('/history') ? 'history' : h.startsWith('/settings') ? 'settings' : h.startsWith('/community') ? 'community' : h.startsWith('/plan') ? 'plan' : 'train';
     ui.exId = m ? m[1] : null;
     document.body.classList.toggle('has-detail', !!ui.exId);
     $('#view-train').hidden = ui.view !== 'train';
     $('#view-history').hidden = ui.view !== 'history';
     $('#view-settings').hidden = ui.view !== 'settings';
+    $('#view-community').hidden = ui.view !== 'community';
+    $('#view-plan').hidden = ui.view !== 'plan';
     $$('[data-nav]').forEach((a) => a.toggleAttribute('aria-current', a.dataset.nav === ui.view));
     if (ui.view === 'train') {
       renderDetail();
@@ -557,6 +1568,8 @@
         $('#list [aria-current]')?.scrollIntoView({ block: 'nearest' });
       }
     } else if (ui.view === 'history') renderHistory();
+    else if (ui.view === 'plan') renderPlan();
+    else if (ui.view === 'community') renderCommunity(h.startsWith('/community/people') ? 'people' : h.startsWith('/community/gym') ? 'gym' : h.startsWith('/community/boards') ? 'boards' : 'feed');
     else renderSettings();
   }
 
@@ -567,6 +1580,7 @@
   function setUnit(u) {
     if (db.unit === u) return;
     db.unit = u;
+    queue('u', 'unit', u);
     save();
     for (const k of Object.keys(drafts)) delete drafts[k];
     syncUnitButtons();
@@ -594,6 +1608,7 @@
     if (dup) { dlg.close(); toast(`“${dup.name}” is already in the library.`); location.hash = '#/ex/' + encodeURIComponent(dup.id); return; }
     const c = { id: 'u-' + uid(), name, group: f.group.value, sec: '', equip: f.equip.value, kind: f.kind.value };
     db.custom.push(c);
+    queue('c', c.id, customOut(c));
     save();
     buildIndex();
     dlg.close();
@@ -631,6 +1646,42 @@
     const d = ex && drafts[ex.id];
 
     if (act === 'more') { ui.limit += 60; renderList(); }
+    else if (act === 'home-day') { home.day = a.dataset.day; renderEmptyDetail(); }
+    else if (act === 'plan-template') { useTemplate(a.dataset.key); renderPlan(); toast('Plan created. Change anything you like.'); }
+    else if (act === 'plan-add-day') {
+      planEdit((days) => { if (days.length < 7) { const d = { id: 'd' + uid(), name: `Day ${days.length + 1}`, items: [] }; days.push(d); planUi.addDay = d.id; planUi.q = ''; } });
+    } else if (act === 'plan-del-day') {
+      const d = planDays().find((x) => x.id === a.dataset.day);
+      if (d && (!d.items.length || confirm(`Delete ${d.name} and its ${d.items.length} exercise${d.items.length === 1 ? '' : 's'}?`))) planEdit((days) => days.splice(days.findIndex((x) => x.id === d.id), 1));
+    } else if (act === 'plan-sets') {
+      planEdit((days) => { const it = days.find((x) => x.id === a.dataset.day).items[+a.dataset.i]; it.sets = Math.min(10, Math.max(1, it.sets + +a.dataset.d)); });
+    } else if (act === 'plan-rm') {
+      planEdit((days) => days.find((x) => x.id === a.dataset.day).items.splice(+a.dataset.i, 1));
+    } else if (act === 'plan-drop') {
+      const ex = BY_ID.get(a.dataset.ex);
+      planEdit((days) => { const d = days.find((x) => x.id === a.dataset.day); if (d) d.items = d.items.filter((it) => it.ex !== a.dataset.ex); });
+      toast(`Removed ${ex ? ex.name : 'the exercise'}.`);
+    } else if (act === 'plan-add-open') { planUi.addDay = a.dataset.day; planUi.q = ''; renderPlan(); }
+    else if (act === 'plan-add-close') { planUi.addDay = null; planUi.q = ''; renderPlan(); }
+    else if (act === 'plan-pick') {
+      const ex = BY_ID.get(a.dataset.ex);
+      if (ex && addToPlan(ex, a.dataset.day)) { planUi.q = ''; renderPlan(); }
+    } else if (act === 'plan-clear') {
+      if (confirm('Clear your whole plan? Your logged sessions are not affected.')) { savePlan([]); renderPlan(); }
+    }
+    else if (act === 'auth') openAuth(a.dataset.mode);
+    else if (act === 'logout') logout();
+    else if (act === 'sync-now') { acct.error = ''; sync(); }
+    else if (act === 'share') {
+      const share = a.dataset.v === '1';
+      api('profile', { body: { share } }).then((res) => { setUser(res.user); renderSettings(); toast(share ? 'Your training is shared.' : 'Your training is private.'); })
+        .catch((e) => toast(e.code === 'network' ? "You're offline. Try again when connected." : e.message));
+    } else if (act === 'feed-more') { a.disabled = true; loadFeed(false); }
+    else if (['follow', 'unfollow', 'gym-join', 'gym-leave'].includes(act)) commAction(act, a);
+    else if (act === 'board-window' || act === 'board-metric') {
+      comm.board[act === 'board-window' ? 'window' : 'metric'] = a.dataset.v;
+      loadBoard(comm.tab === 'gym' ? 'gym' : comm.board.scope, ++comm.token);
+    } else if (act === 'board-scope') { comm.board.scope = a.dataset.v; renderBoards(); }
     else if (act === 'custom') openCustom(a.dataset.name || '');
     else if (act === 'add-set' && d) {
       const last = d.sets[d.sets.length - 1];
@@ -649,6 +1700,7 @@
       const s = db.sessions.find((x) => x.id === a.dataset.id);
       if (!s || !confirm(`Delete the session from ${fmtDate(s.date, true)}? This can't be undone.`)) return;
       db.sessions = db.sessions.filter((x) => x.id !== s.id);
+      queue('s', s.id, null);
       save();
       delete drafts[s.ex];
       renderDetail(); renderList();
@@ -660,10 +1712,17 @@
       if (!f.hidden) f.lo.focus();
     } else if (act === 'reset-prefs' && ex) {
       delete db.prefs[ex.id];
+      queue('p', ex.id, null);
       save(); delete drafts[ex.id]; renderDetail();
       toast('Back to the default range and step.');
+    } else if (act === 'install') {
+      if (installPrompt) {
+        installPrompt.prompt();
+        installPrompt.userChoice.finally(() => { installPrompt = null; renderSettings(); });
+      }
     } else if (act === 'export') {
-      const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+      const { v, unit, sessions, custom, prefs, plan } = db;
+      const blob = new Blob([JSON.stringify({ v, unit, sessions, custom, prefs, plan: plan || null }, null, 2)], { type: 'application/json' });
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
       link.download = `setbook-backup-${today()}.json`;
@@ -675,12 +1734,21 @@
       const n = db.sessions.filter((s) => s.ex === c.id).length;
       if (!confirm(n ? `Delete “${c.name}” and its ${n} logged session${n === 1 ? '' : 's'}?` : `Delete “${c.name}”?`)) return;
       db.custom = db.custom.filter((x) => x.id !== c.id);
+      for (const s of db.sessions) if (s.ex === c.id) queue('s', s.id, null);
       db.sessions = db.sessions.filter((s) => s.ex !== c.id);
+      if (db.prefs[c.id]) queue('p', c.id, null);
       delete db.prefs[c.id];
+      queue('c', c.id, null);
       save(); buildIndex(); renderSettings();
     } else if (act === 'wipe') {
-      if (!confirm('Delete all sessions, custom exercises and settings? Export a backup first if you might want them back.')) return;
-      db = { v: 1, unit: db.unit, sessions: [], custom: [], prefs: {} };
+      if (!confirm(acct.user
+        ? 'Delete all sessions, custom exercises and settings from your account, on every device? Export a backup first if you might want them back.'
+        : 'Delete all sessions, custom exercises and settings? Export a backup first if you might want them back.')) return;
+      for (const s of db.sessions) queue('s', s.id, null);
+      for (const c of db.custom) queue('c', c.id, null);
+      for (const id of Object.keys(db.prefs)) queue('p', id, null);
+      if (planDays().length) queue('plan', 'plan', null);
+      db = { ...db, sessions: [], custom: [], prefs: {}, plan: null };
       save(); buildIndex();
       for (const k of Object.keys(drafts)) delete drafts[k];
       renderSettings();
@@ -688,8 +1756,21 @@
     }
   });
 
+  let commTimer;
   document.addEventListener('input', (ev) => {
     const t = ev.target;
+    if (t.id === 'plan-q') {
+      clearTimeout(commTimer);
+      commTimer = setTimeout(() => { planUi.q = t.value; renderPlan(); }, 120);
+      return;
+    }
+    if (t.id === 'people-q' || t.id === 'gym-q') {
+      clearTimeout(commTimer);
+      commTimer = setTimeout(() => {
+        if (t.id === 'people-q') { comm.peopleQ = t.value.trim(); renderPeople(); } else { comm.gymQ = t.value.trim(); renderGym(); }
+      }, 250);
+      return;
+    }
     const ex = ui.exId && BY_ID.get(ui.exId);
     const d = ex && drafts[ex.id];
     if (!d) return;
@@ -710,6 +1791,22 @@
   });
 
   document.addEventListener('submit', (ev) => {
+    if (ev.target.id === 'name-form') {
+      ev.preventDefault();
+      const displayName = ev.target.displayName.value.trim();
+      if (!displayName) { toast('Enter a name.'); return; }
+      api('profile', { body: { displayName } }).then((res) => { setUser(res.user); toast('Name saved.'); })
+        .catch((e) => toast(e.code === 'network' ? "You're offline. Try again when connected." : e.message));
+      return;
+    }
+    if (ev.target.id === 'gym-form') {
+      ev.preventDefault();
+      const f = ev.target;
+      api('gym_create', { body: { name: f.name.value.trim(), city: f.city.value.trim() } })
+        .then((res) => { setUser(res.user); comm.board.board = 'big3'; renderCommunity('gym'); toast(`You joined ${res.user.gym.name}.`); })
+        .catch((e) => toast(e.code === 'network' ? "You're offline. Try again when connected." : e.message));
+      return;
+    }
     if (ev.target.id !== 'prefs') return;
     ev.preventDefault();
     const ex = BY_ID.get(ui.exId);
@@ -718,6 +1815,7 @@
     if (!(lo > 0 && hi >= lo && hi <= 100)) { toast('Rep range should look like 6 – 10.'); return; }
     if (!(inc > 0 && inc <= 50)) { toast('Weight step should be a positive number.'); return; }
     db.prefs[ex.id] = { lo, hi, inc, incUnit: db.unit };
+    queue('p', ex.id, db.prefs[ex.id]);
     save();
     delete drafts[ex.id];
     renderDetail();
@@ -725,6 +1823,21 @@
   });
 
   document.addEventListener('change', (ev) => {
+    if (ev.target.matches('[data-plan-add]')) {
+      const ex = BY_ID.get(ev.target.dataset.planAdd);
+      const v = ev.target.value;
+      if (ex && v && addToPlan(ex, v === 'new' ? null : v)) {
+        if (ui.view === 'plan') renderPlan(); else renderDetail();
+      } else ev.target.value = '';
+      return;
+    }
+    if (ev.target.matches('[data-day-name]')) {
+      const name = ev.target.value.trim().slice(0, 30);
+      if (name) planEdit((days) => { days.find((x) => x.id === ev.target.dataset.dayName).name = name; });
+      else renderPlan();
+      return;
+    }
+    if (ev.target.id === 'board-ex') { comm.board.board = ev.target.value; loadBoard(comm.tab === 'gym' ? 'gym' : comm.board.scope, ++comm.token); return; }
     if (ev.target.id !== 'import-file') return;
     const file = ev.target.files[0];
     if (!file) return;
@@ -738,7 +1851,12 @@
       const freshCustom = (data.custom || []).filter((c) => c && c.id && !cids.has(c.id));
       db.sessions.push(...fresh);
       db.custom.push(...freshCustom);
-      db.prefs = { ...(data.prefs || {}), ...db.prefs };
+      for (const [id, p] of Object.entries(data.prefs || {})) {
+        if (!db.prefs[id] && p && p.lo && p.hi && p.inc) { db.prefs[id] = p; queue('p', id, p); }
+      }
+      for (const x of fresh) queue('s', x.id, sessionOut(x));
+      for (const c of freshCustom) queue('c', c.id, customOut(c));
+      if (!planDays().length && data.plan && Array.isArray(data.plan.days) && data.plan.days.length) { db.plan = data.plan; queue('plan', 'plan', db.plan); }
       save(); buildIndex(); renderSettings();
       toast(fresh.length ? `Imported ${fresh.length} session${fresh.length === 1 ? '' : 's'}.` : 'Nothing new in that backup.');
     });
@@ -746,8 +1864,14 @@
 
   // Keep several open tabs in sync
   window.addEventListener('storage', (ev) => {
-    if (ev.key !== KEY) return;
-    db = load(); buildIndex(); syncUnitButtons(); route();
+    if (ev.key === WHO) {
+      let who = null;
+      try { who = JSON.parse(ev.newValue); } catch (e) { who = null; }
+      if ((who && who.id) !== (acct.user && acct.user.id)) { setUser(who); route(); }
+      return;
+    }
+    if (ev.key !== storeKey()) return;
+    db = load(); buildIndex(); syncUnitButtons(); renderSyncStatus(); route();
   });
 
   // ---------- boot ----------
@@ -755,5 +1879,37 @@
   renderFilters();
   syncUnitButtons();
   window.addEventListener('hashchange', route);
+  $('#acct-btn').addEventListener('click', () => {
+    if (acct.user) location.hash = '#/settings';
+    else openAuth('login');
+  });
+  renderAccount();
   route();
+
+  // Find out whether a Setbook server is here and who is signed in. Without one, nothing below changes the app.
+  (async function initAccount() {
+    if (location.protocol === 'file:') return;
+    const remembered = acct.user;
+    try {
+      const me = await api('me');
+      acct.api = true;
+      if (me.user) setUser(me.user);
+      else if (remembered) { setUser(null); toast('You were signed out. Sign in again to sync.'); }
+    } catch (e) {
+      if ((e.code === 'no_api' || e.code === 'network') && !remembered) acct.api = false;
+      else {
+        // Server unreachable (offline) or not set up: keep the signed-in log working locally.
+        acct.api = true;
+        if (e.code === 'network') acct.offline = true;
+        else acct.error = e.message;
+      }
+    }
+    renderAccount();
+    if (acct.api) route();
+    if (acct.user && acct.api) sync();
+  })();
+
+  window.addEventListener('online', () => scheduleSync(200));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleSync(300); });
+  setInterval(() => { if (!document.hidden) scheduleSync(0); }, 60000);
 })();
