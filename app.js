@@ -468,6 +468,10 @@
         ${planControl(ex)}
         ${ex.cue ? `<p class="cue">${esc(ex.cue)}</p>` : ''}
         ${ex.why ? `<p class="why"><strong>Why it's on the list.</strong> ${esc(ex.why)}</p>` : ''}
+        ${ex.orphan ? '' : (() => { const r = rateExercise(ex); return `<div class="ex-rating">
+          <p class="ex-rating-head">${ratingMeter(ex)}<strong>${ratingWord(r.score)} for muscle growth</strong><span class="muted">${r.score.toFixed(1)} of 5</span></p>
+          ${ratingBars(ex)}
+        </div>`; })()}
       </header>
 
       <section class="block next">
@@ -654,6 +658,62 @@
   });
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+
+  // ---------- exercise rating ----------
+  // A rough, explainable score for muscle growth. Each criterion is 1-5, worked out from the exercise's equipment,
+  // type and name, since the library has no measured data per exercise. It is a guide for choosing, not a verdict.
+  const LONG = /deficit|incline (dumbbell )?curl|bayesian|overhead (cable )?(triceps )?extension|french press|skull ?crusher|romanian|rdl|stiff-?leg|good morning|split squat|bulgarian|sissy|pullover|fly|flye|pec deck|cable crossover|seated (leg )?curl|nordic|lengthened|deep|atg|pause squat|front squat|hack squat|weighted dip|dip\b|pull-?up|chin-?up|pulldown|jefferson|calf raise|preacher|spider curl|stretch/;
+  const SHORT = /kickback|concentration|shrug|rack pull|partial(?!.*lengthened)|board press|pin press|floor press|lying leg curl|crunch|hip thrust|glute bridge|upright row|pushdown|leg extension|reverse pec deck|face pull/;
+  const HEAVY = /deadlift|back squat|good morning|clean|snatch|jerk|rack pull|barbell row|pendlay|stiff-?leg|romanian|rdl/;
+  function rateExercise(ex) {
+    const n = ex.name.toLowerCase();
+    const clamp = (v) => Math.max(1, Math.min(5, v));
+    let stretch = LONG.test(n) ? 5 : SHORT.test(n) ? 2 : 3;
+    if (/lying leg curl|crunch/.test(n)) stretch = 2;
+    if (/squat|leg press|lunge/.test(n) && !/box|partial|jump|half/.test(n)) stretch = Math.max(stretch, 4);
+    const stable = { Machine: 5, 'Smith machine': 5, Cable: 4, Barbell: ex.kind === 'i' ? 4 : 3, Dumbbell: 3, Bodyweight: 3, Kettlebell: 2, Band: 2, Other: 2 };
+    let stability = stable[ex.equip] ?? 3;
+    if (/single-?leg|one-?leg|1 leg|pistol|bosu|ball|unilateral|standing/.test(n) && ex.equip !== 'Machine') stability -= 1;
+    if (/chest-?supported|seated|lying|preacher|supported/.test(n)) stability += 1;
+    const prog = { Barbell: 5, Machine: 4, 'Smith machine': 5, Cable: 4, Dumbbell: 3, Kettlebell: 2, Band: 1, Bodyweight: /weighted/.test(n) ? 4 : 2, Other: 2 };
+    const progression = prog[ex.equip] ?? 3;
+    let fatigue = ex.kind === 'i' ? 5 : ex.kind === 'b' ? 4 : 3;
+    if (HEAVY.test(n)) fatigue = 2;
+    if (ex.kind === 'c' && /machine|smith|cable|leg press|hack squat/.test(n + ' ' + ex.equip.toLowerCase())) fatigue = 4;
+    const parts = [
+      { key: 'stretch', label: 'Stretch', v: clamp(stretch), say: ['', 'Works only a short range', 'Mostly short range', 'Moderate stretch', 'Good stretch', 'Loads the muscle when lengthened'] },
+      { key: 'stability', label: 'Stability', v: clamp(stability), say: ['', 'Balance limits how hard you can push', 'Balance limits how hard you can push', 'Some balance needed', 'Stable, easy to push hard', 'Very stable, safe to take close to failure'] },
+      { key: 'progression', label: 'Progression', v: clamp(progression), say: ['', 'Hard to add load', 'Load goes up in big jumps', 'Load goes up in medium jumps', 'Easy to add load', 'Easy to add load in small steps'] },
+      { key: 'fatigue', label: 'Low fatigue', v: clamp(fatigue), say: ['', 'Very tiring for the whole body', 'Tiring for the whole body', 'Moderate recovery cost', 'Easy to recover from', 'Easy to recover from'] },
+    ];
+    // Stretch matters most for growth in current research, so it counts double
+    const score = (parts[0].v * 2 + parts[1].v + parts[2].v + parts[3].v) / 5;
+    return { score: Math.round(score * 10) / 10, parts };
+  }
+  const ratingWord = (s) => (s >= 4.2 ? 'Excellent' : s >= 3.6 ? 'Very good' : s >= 3 ? 'Good' : s >= 2.4 ? 'Fair' : 'Limited');
+  function ratingMeter(ex) {
+    const r = rateExercise(ex);
+    const filled = Math.round(r.score);
+    return `<span class="meter" title="Rated ${r.score} of 5 for muscle growth: ${ratingWord(r.score).toLowerCase()}">${[1, 2, 3, 4, 5].map((i) => `<i${i <= filled ? ' class="on"' : ''}></i>`).join('')}</span>`;
+  }
+  const ratingOpen = new Set(); // plan rows whose rating graph is open, as "dayId:index"
+  function ratingPanel(ex) {
+    const r = rateExercise(ex);
+    const p = prefs(ex);
+    return `<div class="plan-rating">
+        <p><strong>${ratingWord(r.score)} for muscle growth</strong> <span class="muted">(${r.score.toFixed(1)} of 5)</span>. Do ${p.lo}–${p.hi} reps a set; once every set reaches ${p.hi}, add weight. <a href="#/ex/${encodeURIComponent(ex.id)}">Change the range</a></p>
+        ${ratingBars(ex)}
+      </div>`;
+  }
+  function ratingBars(ex) {
+    const r = rateExercise(ex);
+    return `<ul class="rating-bars">${r.parts.map((p) => `<li>
+        <span class="rb-label">${p.label}</span>
+        <span class="rb-track" aria-hidden="true"><span class="rb-fill" style="width:${p.v * 20}%"></span></span>
+        <span class="rb-v">${p.v}</span>
+        <span class="rb-say">${p.say[p.v]}</span>
+      </li>`).join('')}</ul>`;
   }
 
   // ---------- training plan ----------
@@ -904,13 +964,19 @@
           ${d.items.length ? `<ol class="plan-items">${d.items.map((it, i) => {
             const ex = BY_ID.get(it.ex);
             return `<li>
-              <a class="plan-ex" href="#/ex/${encodeURIComponent(it.ex)}">${esc(ex ? ex.name : it.name)}<span class="muted">${ex ? esc(ex.group) : ''}</span></a>
+              <div class="plan-ex">
+                <a href="#/ex/${encodeURIComponent(it.ex)}">${esc(ex ? ex.name : it.name)}</a>
+                ${ex ? (() => { const p = prefs(ex); const r = rateExercise(ex); const key = `${d.id}:${i}`; const open = ratingOpen.has(key);
+                  return `<span class="plan-meta">${esc(ex.group)}, ${p.lo}–${p.hi} reps
+                    <button type="button" class="rate-btn" data-act="plan-rate" data-key="${esc(key)}" aria-expanded="${open}" aria-label="Rating ${r.score} of 5, show details">${ratingMeter(ex)}<span class="rate-n">${r.score.toFixed(1)}</span></button></span>`; })() : ''}
+              </div>
               <span class="stepper" role="group" aria-label="Sets for ${esc(ex ? ex.name : it.name)}">
                 <button type="button" data-act="plan-sets" data-day="${esc(d.id)}" data-i="${i}" data-d="-1" aria-label="One set fewer"${it.sets <= 1 ? ' disabled' : ''}>−</button>
                 <span>${it.sets} <small>sets</small></span>
                 <button type="button" data-act="plan-sets" data-day="${esc(d.id)}" data-i="${i}" data-d="1" aria-label="One set more"${it.sets >= 10 ? ' disabled' : ''}>+</button>
               </span>
               <button type="button" class="icon-btn" data-act="plan-rm" data-day="${esc(d.id)}" data-i="${i}" aria-label="Remove ${esc(ex ? ex.name : it.name)}">${ICON.x}</button>
+              ${ex && ratingOpen.has(`${d.id}:${i}`) ? ratingPanel(ex) : ''}
             </li>`;
           }).join('')}</ol>` : `<p class="muted small">No exercises yet.</p>`}
           ${planUi.addDay === d.id ? `<div class="plan-add">
@@ -1655,9 +1721,16 @@
       if (d && (!d.items.length || confirm(`Delete ${d.name} and its ${d.items.length} exercise${d.items.length === 1 ? '' : 's'}?`))) planEdit((days) => days.splice(days.findIndex((x) => x.id === d.id), 1));
     } else if (act === 'plan-sets') {
       planEdit((days) => { const it = days.find((x) => x.id === a.dataset.day).items[+a.dataset.i]; it.sets = Math.min(10, Math.max(1, it.sets + +a.dataset.d)); });
+    } else if (act === 'plan-rate') {
+      const k = a.dataset.key;
+      if (ratingOpen.has(k)) ratingOpen.delete(k); else ratingOpen.add(k);
+      renderPlan();
+      document.querySelector(`[data-act="plan-rate"][data-key="${CSS.escape(k)}"]`)?.focus();
     } else if (act === 'plan-rm') {
+      ratingOpen.clear(); // indexes shift after a removal
       planEdit((days) => days.find((x) => x.id === a.dataset.day).items.splice(+a.dataset.i, 1));
     } else if (act === 'plan-drop') {
+      ratingOpen.clear();
       const ex = BY_ID.get(a.dataset.ex);
       planEdit((days) => { const d = days.find((x) => x.id === a.dataset.day); if (d) d.items = d.items.filter((it) => it.ex !== a.dataset.ex); });
       toast(`Removed ${ex ? ex.name : 'the exercise'}.`);

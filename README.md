@@ -56,6 +56,7 @@ Serve over HTTPS in production so the session cookie gets the `Secure` flag.
 
 - **Plan** lays out a training week: start from a template (full body 3 days, upper/lower 4 days, push/pull/legs 6 days) or an empty day, then add exercises from the library and set the number of sets.
 - The guide counts weekly sets per muscle (a secondary muscle counts as half a set) against a usual range for each, and suggests what to add where a muscle is short, what to drop where it is well over, muscles trained on only one day, push/pull and quad/hamstring balance, near-duplicate exercises on one day, and days over about 28 sets. Each suggestion can be added to a day in one click.
+- Each plan row shows the exercise's rep range (the same one the next-session suggestion uses, changeable per exercise) and a rating for muscle growth. Tap the rating for a graph of its four parts: stretch (load at long muscle length, counted double), stability, how easily load can be added, and fatigue. The rating is worked out from equipment, type and name, so it's a rough guide, not a measurement. Exercise pages show the same graph.
 - With a plan, the Exercises page opens on today's day with the target for each exercise. The plan syncs with the account.
 
 ## Accounts and sync
