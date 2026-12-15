@@ -118,6 +118,7 @@ create table public.custom_exercises (
   equip   text not null check (equip in ('Barbell','Dumbbell','Cable','Machine','Smith machine','Kettlebell','Band','Bodyweight','Other')),
   kind    text not null check (kind in ('c', 'i', 'b')),
   rate    jsonb check (private.valid_rate(rate)),
+  sec     text check (sec ~ '^[A-Za-z ,]{1,160}$'),
   deleted boolean not null default false,
   mt      bigint not null default 0 check (mt between 0 and 4102444800000),
   rev     bigint not null default 0,
@@ -461,11 +462,11 @@ begin
           applied := applied + 1;
         end if;
       else
-        insert into public.custom_exercises (cid, name, grp, equip, kind, rate, mt)
+        insert into public.custom_exercises (cid, name, grp, equip, kind, rate, sec, mt)
         values (key, btrim(regexp_replace(coalesce(d->>'name', ''), '\s+', ' ', 'g')), d->>'group', d->>'equip', d->>'kind',
-                case when jsonb_typeof(d->'rate') = 'object' then d->'rate' end, m)
+                case when jsonb_typeof(d->'rate') = 'object' then d->'rate' end, nullif(btrim(coalesce(d->>'sec', '')), ''), m)
         on conflict (user_id, cid) do update set
-          name = excluded.name, grp = excluded.grp, equip = excluded.equip, kind = excluded.kind, rate = excluded.rate,
+          name = excluded.name, grp = excluded.grp, equip = excluded.equip, kind = excluded.kind, rate = excluded.rate, sec = excluded.sec,
           mt = excluded.mt, deleted = false;
         applied := applied + 1;
       end if;
@@ -515,7 +516,7 @@ begin
       where s.user_id = uid and s.rev > since), '[]'::jsonb),
     'custom', coalesce((
       select jsonb_agg(case when c.deleted then jsonb_build_object('id', c.cid, 'deleted', true)
-        else jsonb_strip_nulls(jsonb_build_object('id', c.cid, 'name', c.name, 'group', c.grp, 'equip', c.equip, 'kind', c.kind, 'rate', c.rate)) end order by c.rev)
+        else jsonb_strip_nulls(jsonb_build_object('id', c.cid, 'name', c.name, 'group', c.grp, 'equip', c.equip, 'kind', c.kind, 'rate', c.rate, 'sec', c.sec)) end order by c.rev)
       from public.custom_exercises c where c.user_id = uid and c.rev > since), '[]'::jsonb),
     'prefs', coalesce((
       select jsonb_agg(case when p.deleted then jsonb_build_object('id', p.ex, 'deleted', true)

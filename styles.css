@@ -524,7 +524,7 @@ button.cal-cell:hover { filter: brightness(1.15); }
 .rb-fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 2px; }
 .rb-v { font-weight: 750; text-align: right; font-variant-numeric: tabular-nums; }
 .rb-say { color: var(--muted); }
-.ex-rating { margin-top: 16px; max-width: 600px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.ex-rating { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px 22px; align-items: start; margin-top: 16px; max-width: 640px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
 .ex-rating-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 15px; }
 .ex-rating-head .muted { font-size: 13px; }
 .stepper { display: inline-flex; align-items: center; border: 1px solid var(--line-strong); border-radius: var(--r-sm); overflow: hidden; }
@@ -707,12 +707,44 @@ dialog h2 { font-size: 24px; font-weight: 800; font-stretch: 78%; }
   .board li { padding-right: 12px; }
   .board-val { font-size: 20px; }
   .vol-row { grid-template-columns: 78px 1fr 30px; }
+  .ex-rating { grid-template-columns: 1fr; }
+  .ex-body .bodymap { max-width: 210px; }
   .stamps { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 18px; }
   .wk-bar b { font-size: 10px; }
   .cal { --cell: 16px; }
   .rating-bars li { grid-template-columns: 84px 1fr 14px; }
   .rb-say { grid-column: 2 / -1; margin-top: -2px; }
 }
+
+/* Muscle picker in the exercise form */
+.muscle-pick { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 14px; align-items: start; }
+.muscle-preview .bodymap { max-width: 120px; }
+.chips.sec-chips { gap: 5px; margin-top: 2px; flex-wrap: wrap; overflow: visible; }
+.muscle-pick legend .small { margin-left: 4px; font-weight: 450; }
+@media (max-width: 520px) { .muscle-pick { grid-template-columns: minmax(0, 1fr) 92px; gap: 10px; } .muscle-preview .bodymap { max-width: 92px; } }
+.chip.pick { display: inline-flex; align-items: center; position: relative; height: 28px; cursor: pointer; }
+.chip.pick input { position: absolute; opacity: 0; pointer-events: none; }
+.chip.pick:has(input:checked) { background: color-mix(in srgb, var(--p-red) 42%, var(--sunk)); border-color: transparent; color: var(--ink); }
+.chip.pick:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Body map */
+.ex-body { display: grid; gap: 6px; justify-items: center; }
+.bm-key { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; justify-content: center; font-size: 12px; color: var(--muted); }
+.bm-dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; }
+.bm-dot-also { margin-left: 6px; }
+.bm-dot-main { background: var(--p-red); } .bm-dot-also { background: color-mix(in srgb, var(--p-red) 42%, var(--sunk)); }
+.ex-rating-main { min-width: 0; }
+.bodymap { display: block; width: 100%; max-width: 230px; height: auto; }
+.bodymap path { stroke: none; }
+.bodymap .bm-base { fill: var(--sunk); }
+.bodymap .bm-idle { fill: color-mix(in srgb, var(--line-strong) 70%, var(--sunk)); }
+.bodymap .bm-main { fill: var(--p-red); }
+.bodymap .bm-also { fill: color-mix(in srgb, var(--p-red) 42%, var(--sunk)); }
+.bodymap .bm-cap { fill: var(--muted); stroke: none; font-size: 10px; font-weight: 600; }
+.bodymap .bm-gap { fill: none; stroke: var(--surface); stroke-width: 1.2; }
+.ex-rating .rating-bars li { grid-template-columns: 84px minmax(60px, 1fr) 14px; }
+.ex-rating .rb-say { grid-column: 2 / -1; margin-top: -3px; }
+.ex-rating .rating-src { grid-column: 1 / -1; }
 
 /* Empty pages */
 .empty-state { margin-top: 26px; max-width: 520px; display: grid; justify-items: start; gap: 8px; }

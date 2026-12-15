@@ -74,7 +74,7 @@
     scheduleSync();
   }
   const sessionOut = (s) => ({ ex: s.ex, exName: s.exName || '', date: s.date, sets: s.sets, rir: s.rir ?? null, note: s.note || '', t: s.t || Date.now() });
-  const customOut = (c) => (c.rate ? { name: c.name, group: c.group, equip: c.equip, kind: c.kind, rate: c.rate } : { name: c.name, group: c.group, equip: c.equip, kind: c.kind });
+  const customOut = (c) => ({ name: c.name, group: c.group, equip: c.equip, kind: c.kind, ...(c.rate ? { rate: c.rate } : {}), ...(c.sec ? { sec: c.sec } : {}) });
   const toU = (kg) => (db.unit === 'kg' ? kg : kg * LB);
   const fromU = (v) => (db.unit === 'kg' ? v : v / LB);
   // Display rounding: kg to 0.01, lb to the nearest 0.5 (so 60 kg shows as 132.5 lb, not 132.28)
@@ -600,9 +600,15 @@
         ${ex.cue ? `<p class="cue">${esc(ex.cue)}</p>` : ''}
         ${ex.why ? `<p class="why"><strong>Why it's on the list.</strong> ${esc(ex.why)}</p>` : ''}
         ${ex.orphan ? '' : (() => { const r = rateExercise(ex); return `<div class="ex-rating">
+          <div class="ex-body">
+            ${bodyMapSvg(ex.group, ex.sec, musclesLabel(ex.group, ex.sec))}
+            <p class="bm-key"><span class="bm-dot bm-dot-main"></span>Main${ex.sec ? ` <span class="bm-dot bm-dot-also"></span>Also works` : ''}</p>
+          </div>
+          <div class="ex-rating-main">
           <p class="ex-rating-head">${ratingMeter(ex)}<strong>${ratingWord(r.score)} for muscle growth</strong><span class="muted">${r.score.toFixed(1)} of 5</span></p>
           ${ratingBars(ex)}
           ${ex.src === 'custom' ? `<p class="muted small rating-src">${r.own ? 'Your rating.' : 'Setbook’s guess from the name and equipment.'} <button type="button" class="link small" data-act="custom-edit" data-id="${esc(ex.id)}">${r.own ? 'Change it' : 'Rate it yourself'}</button></p>` : ''}
+          </div>
         </div>`; })()}
       </header>
 
@@ -963,6 +969,100 @@
   });
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+
+  // ---------- body map ----------
+  // A front and back figure drawn from flat shapes. Left-side shapes are mirrored for the right side.
+  // Regions: traps, delt-f, delt-r, chest, biceps, triceps, forearms, abs, obliques, lats, lowerback, glutes, quads, adductors, hamstrings, calves
+  const BODY = {
+    front: {
+      base: [
+        ['M60 6 C68 6 73 12 73 20 C73 29 67 35 60 35 C53 35 47 29 47 20 C47 12 52 6 60 6 Z', false],
+        ['M54 33 L66 33 L67 45 L53 45 Z', false],
+        ['M17 132 C14 138 15 146 20 149 C24 148 26 141 25 134 Z', true],
+        ['M47 115 C52 121 68 121 73 115 L75 131 C68 135 52 135 45 131 Z', false],
+        ['M44 186 C43 191 44 196 46 200 L55 200 C57 195 57 190 56 186 Z', true],
+        ['M46 240 C42 244 41 249 44 251 L55 251 C56 247 55 243 54 240 Z', true],
+      ],
+      parts: [
+        ['traps', 'M53 41 C48 44 44 46 40 47.5 L53 48.5 Z', true],
+        ['delt-f', 'M39 48 C31 48 25 54 25 64 C25 67 26 69 27 70.5 C31 64 36 60 41 58 C41 54 40 51 39 48 Z', true],
+        ['chest', 'M58.5 50.5 L43 50.5 C40 55 39 62 41 68 C45 74 52 76 58.5 73 Z', true],
+        ['biceps', 'M27.5 73 C23.5 80 22.5 88 24 96 L32 95.5 C34 87 34 79 32.5 70.5 C30.5 70.5 28.5 71.5 27.5 73 Z', true],
+        ['forearms', 'M24 99 C20 108 17.5 119 17.5 129.5 L25 130.5 C28 120 31 109 32 98.5 Z', true],
+        ['abs', 'M51.5 76.5 L68.5 76.5 C69.5 90 69.5 102 67.5 112.5 C64 116.5 56 116.5 52.5 112.5 C50.5 102 50.5 90 51.5 76.5 Z', false],
+        ['obliques', 'M41.5 72 C39.5 84 41 98 47 112 L50 112 C49 100 49 88 50 77.5 C47 77 44 75 41.5 72 Z', true],
+        ['quads', 'M45 134 C41 148 41 166 44.5 184 L54.5 184 C55 166 55 150 55 137 C51.5 137 48 136 45 134 Z', true],
+        ['adductors', 'M56.5 137.5 C56.5 150 56.5 164 56 178 C58 168 59.5 152 59.5 137.5 Z', true],
+        ['calves', 'M45.5 203 C42.5 214 43.5 226 46.5 238 L53.5 238 C55.5 226 55.5 214 54.5 203 Z', true],
+      ],
+    },
+    back: {
+      base: [
+        ['M60 6 C68 6 73 12 73 20 C73 29 67 35 60 35 C53 35 47 29 47 20 C47 12 52 6 60 6 Z', false],
+        ['M54 33 L66 33 L67 41 L53 41 Z', false],
+        ['M17 132 C14 138 15 146 20 149 C24 148 26 141 25 134 Z', true],
+        ['M44 186 C43 191 44 196 46 199 L55 199 C57 195 57 190 56 186 Z', true],
+        ['M47 232 C47 236 48 238 49 240 L53 240 C54 238 54 236 54 232 Z', true],
+        ['M46 240 C42 244 41 249 44 251 L55 251 C56 247 55 243 54 240 Z', true],
+      ],
+      parts: [
+        ['traps', 'M60 35 C57 39 50 43.5 40.5 47.5 C46.5 50.5 52 56 55 66 C57 74 58.5 81 60 88 C61.5 81 63 74 65 66 C68 56 73.5 50.5 79.5 47.5 C70 43.5 63 39 60 35 Z', false],
+        ['delt-r', 'M39.5 48.5 C31 48.5 25 54 25 64 C25 67 26 69 27 70.5 C31 65 36 61 42 58.5 C42 55 41 51.5 39.5 48.5 Z', true],
+        ['lats', 'M43 60.5 C40.5 68 41.5 80 44.5 92 C47.5 100 51 106 54.5 110 L56.5 96 C56 86 55 77 53.5 68 C51.5 63 47.5 61 43 60.5 Z', true],
+        ['lowerback', 'M57.5 92 C59 95 61 95 62.5 92 L64.5 112 C62 114.5 58 114.5 55.5 112 Z', false],
+        ['triceps', 'M27.5 73 C23.5 80 22.5 88 24 96 L32 95.5 C34 87 34 79 32.5 70.5 C30.5 70.5 28.5 71.5 27.5 73 Z', true],
+        ['forearms', 'M24 99 C20 108 17.5 119 17.5 129.5 L25 130.5 C28 120 31 109 32 98.5 Z', true],
+        ['glutes', 'M45.5 116.5 C41.5 122 41.5 132 44.5 140 C49 145 55.5 145 59 140.5 L59 118.5 C54.5 116.5 50 116 45.5 116.5 Z', true],
+        ['hamstrings', 'M44.5 143.5 C41.5 156 41.5 170 44.5 184 L55.5 184 C57.5 170 57.5 156 57.5 145.5 C53 146.5 48.5 146 44.5 143.5 Z', true],
+        ['calves', 'M45.5 200.5 C41.5 208 41.5 220 45.5 229 C48 234 52.5 234 55 229 C57 220 57 208 55 200.5 Z', true],
+      ],
+    },
+  };
+  // Mirror an absolute M/L/C/Z path across the figure's centre line (x = 60)
+  const mirrorPath = (d) => {
+    let i = 0;
+    return d.replace(/-?\d*\.?\d+/g, (n) => (i++ % 2 === 0 ? String(Math.round((120 - parseFloat(n)) * 10) / 10) : n));
+  };
+  // Which regions a muscle group, or a word from an exercise's "also works" list, lights up
+  const GROUP_REGIONS = {
+    Chest: ['chest'], Back: ['lats', 'traps'], Shoulders: ['delt-f', 'delt-r'], Biceps: ['biceps'], Triceps: ['triceps'],
+    Forearms: ['forearms'], Quads: ['quads'], Hamstrings: ['hamstrings'], Glutes: ['glutes'], Calves: ['calves'],
+    Core: ['abs', 'obliques'], 'Full body': ['quads', 'glutes', 'hamstrings', 'lats', 'traps'], Cardio: [],
+  };
+  const WORD_REGIONS = [
+    [/front delt/, ['delt-f']], [/rear delt|rotator cuff/, ['delt-r']], [/side delt|shoulder|\bdelt/, ['delt-f', 'delt-r']],
+    [/chest|pec/, ['chest']], [/trap|rhomboid|upper back|mid back/, ['traps']], [/\blat/, ['lats']],
+    [/lower back|spinal|erector/, ['lowerback']], [/^back$/, ['lats', 'traps']], [/bicep|brachialis/, ['biceps']],
+    [/tricep/, ['triceps']], [/forearm|grip/, ['forearms']], [/oblique|serratus/, ['obliques']], [/core|abs\b|^abs/, ['abs', 'obliques']],
+    [/hip flexor|quad/, ['quads']], [/adductor/, ['adductors']], [/hamstring/, ['hamstrings']], [/glute/, ['glutes']],
+    [/calf|calves|soleus|tibialis/, ['calves']],
+  ];
+  function musclesOf(group, sec) {
+    const main = new Set(GROUP_REGIONS[group] || []);
+    const also = new Set();
+    for (const part of String(sec || '').toLowerCase().split(/,\s*/)) {
+      const hit = WORD_REGIONS.find(([re]) => re.test(part.trim()));
+      if (hit) hit[1].forEach((r) => { if (!main.has(r)) also.add(r); });
+    }
+    return { main, also };
+  }
+  const musclesLabel = (group, sec) => `Muscles worked: mainly ${group.toLowerCase()}${sec ? `, also ${sec.toLowerCase()}` : ''}`;
+  function bodyMapSvg(group, sec, label) {
+    const { main, also } = musclesOf(group, sec);
+    const cls = (r) => (main.has(r) ? 'bm-main' : also.has(r) ? 'bm-also' : 'bm-idle');
+    const fig = (view, dx) => {
+      const out = [];
+      for (const [d, m] of BODY[view].base) { out.push(`<path class="bm-base" d="${d}"/>`); if (m) out.push(`<path class="bm-base" d="${mirrorPath(d)}"/>`); }
+      for (const [r, d, m] of BODY[view].parts) { out.push(`<path class="${cls(r)}" d="${d}"/>`); if (m) out.push(`<path class="${cls(r)}" d="${mirrorPath(d)}"/>`); }
+      // Segment lines on the abs, so they read as abs at a glance
+      if (view === 'front') out.push('<path class="bm-gap" d="M60 77 L60 114 M51.5 87 L68.5 87 M51 98 L69 98"/>');
+      return `<g transform="translate(${dx} 0)">${out.join('')}</g>`;
+    };
+    return `<svg class="bodymap" viewBox="0 0 250 262" role="img" aria-label="${esc(label || 'Muscles worked')}">
+        ${fig('front', 0)}${fig('back', 130)}
+        <text class="bm-cap" x="60" y="261" text-anchor="middle">Front</text><text class="bm-cap" x="190" y="261" text-anchor="middle">Back</text>
+      </svg>`;
   }
 
   // ---------- exercise rating ----------
@@ -1574,7 +1674,7 @@
       if (pending.has('c:' + r.id)) continue;
       const old = cus.get(r.id);
       if (r.deleted) { if (old) { cus.delete(r.id); changed = true; } continue; }
-      const c = { id: r.id, name: r.name, group: r.group, sec: '', equip: r.equip, kind: r.kind, ...(r.rate ? { rate: r.rate } : {}) };
+      const c = { id: r.id, name: r.name, group: r.group, sec: r.sec || '', equip: r.equip, kind: r.kind, ...(r.rate ? { rate: r.rate } : {}) };
       if (!old || JSON.stringify(customOut(old)) !== JSON.stringify(customOut(c))) { cus.set(r.id, c); changed = true; }
     }
     db.custom = [...cus.values()];
@@ -2117,9 +2217,21 @@
     $('#custom-submit').textContent = c ? 'Save changes' : 'Add exercise';
     $('#custom-error').textContent = '';
     setRate(f, c && validRate(c.rate) ? c.rate : null);
+    paintMuscles(f, c ? String(c.sec || '').split(/,\s*/).filter(Boolean) : []);
     dlg.showModal();
     f.name.focus();
   }
+  // "Also works" picks: every muscle group except the main one. The body drawing updates as you choose.
+  const SEC_CHOICES = GROUPS.filter((g) => g !== 'Full body' && g !== 'Cardio');
+  const readSec = (f) => [...f.querySelectorAll('input[name="sec"]:checked')].map((i) => i.value).join(', ');
+  function paintMuscles(f, picked = readSec(f).split(', ')) {
+    $('#sec-chips').innerHTML = SEC_CHOICES.filter((g) => g !== f.group.value).map((g) =>
+      `<label class="chip pick"><input type="checkbox" name="sec" value="${g}"${picked.includes(g) ? ' checked' : ''}>${g}</label>`).join('');
+    const sec = readSec(f);
+    $('#custom-body').innerHTML = bodyMapSvg(f.group.value, sec, musclesLabel(f.group.value, sec));
+  }
+  $('#custom-form').group.addEventListener('change', () => paintMuscles($('#custom-form')));
+  $('#sec-chips').addEventListener('change', () => { const f = $('#custom-form'); const sec = readSec(f); $('#custom-body').innerHTML = bodyMapSvg(f.group.value, sec, musclesLabel(f.group.value, sec)); });
   $('#rate-inputs').addEventListener('change', paintRate);
   $('#rate-guess').addEventListener('click', () => {
     const f = $('#custom-form');
@@ -2141,10 +2253,10 @@
       f[`r-${miss.key}`][0].focus();
       return;
     }
-    const fields = { name, group: f.group.value, equip: f.equip.value, kind: f.kind.value, rate };
+    const fields = { name, group: f.group.value, sec: readSec(f), equip: f.equip.value, kind: f.kind.value, rate };
     let c = editingId && db.custom.find((x) => x.id === editingId);
     if (c) Object.assign(c, fields);
-    else { c = { id: 'u-' + uid(), sec: '', ...fields }; db.custom.push(c); }
+    else { c = { id: 'u-' + uid(), ...fields }; db.custom.push(c); }
     queue('c', c.id, customOut(c));
     save();
     buildIndex();
