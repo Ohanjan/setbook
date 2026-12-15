@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap">
   <!-- ?v= forces browsers to fetch new copies after an update. Change it whenever styles.css, app.js or data/ change. -->
-  <link rel="stylesheet" href="styles.css?v=2026-12-15m">
+  <link rel="stylesheet" href="styles.css?v=2026-12-15n">
 </head>
 <body>
   <header class="topbar">
@@ -73,11 +73,22 @@
         <label class="field">Equipment<select name="equip"></select></label>
       </div>
       <div class="muscle-pick">
-        <fieldset class="field">
-          <legend>Also works <span class="muted small">optional</span></legend>
-          <div class="chips sec-chips" id="sec-chips"></div>
-        </fieldset>
-        <div class="muscle-preview" id="custom-body" aria-live="polite"></div>
+        <div class="muscle-fields">
+          <fieldset class="field">
+            <legend>Main muscles <span class="muted small">optional</span></legend>
+            <div class="chips sec-chips" id="main-chips"></div>
+            <p class="muted small pick-hint" id="main-hint"></p>
+          </fieldset>
+          <fieldset class="field">
+            <legend>Also works <span class="muted small">optional</span></legend>
+            <div class="chips sec-chips" id="sec-chips"></div>
+            <div id="sec-detail"></div>
+          </fieldset>
+        </div>
+        <div class="muscle-preview">
+          <div id="custom-body"></div>
+          <p class="muted small">Tap a muscle to add it</p>
+        </div>
       </div>
       <fieldset class="field">
         <legend>Type</legend>
@@ -131,8 +142,9 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="data/curated.js?v=2026-12-15m"></script>
-  <script src="data/library.js?v=2026-12-15m"></script>
-  <script src="app.js?v=2026-12-15m"></script>
+  <script src="data/curated.js?v=2026-12-15n"></script>
+  <script src="data/library.js?v=2026-12-15n"></script>
+  <script src="data/anatomy.js?v=2026-12-15n"></script>
+  <script src="app.js?v=2026-12-15n"></script>
 </body>
 </html>
