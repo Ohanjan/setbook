@@ -231,6 +231,25 @@
     return drafts[ex.id];
   }
 
+  // ---------- personal record moment ----------
+  // A red plate stamped PR drops in for a couple of seconds. Screen readers get the same words through the toast region.
+  let prTimer;
+  function prMoment(name, what, from) {
+    document.querySelector('.pr-moment')?.remove();
+    const el = document.createElement('div');
+    el.className = 'pr-moment';
+    el.innerHTML = `<div class="pr-card" role="presentation">
+        <span class="pr-plate" aria-hidden="true"><b>PR</b></span>
+        <div><p class="pr-kicker">New personal record</p><p class="pr-what">${esc(what)}</p><p class="pr-from">${esc(name)}, ${esc(from)}</p></div>
+      </div>`;
+    el.addEventListener('click', () => el.remove());
+    document.body.appendChild(el);
+    // Announce it without showing the toast too: the card already says it on screen
+    const t = $('#toast'); t.classList.remove('show'); t.textContent = `New personal record on ${name}: ${what}, ${from}.`;
+    clearTimeout(prTimer);
+    prTimer = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, 2800);
+  }
+
   // ---------- toast ----------
   let toastTimer;
   function toast(msg) {
@@ -534,6 +553,7 @@
     const u = db.unit;
     const srcNote = { research: 'Research-backed', trending: 'Trending', classic: 'Classic', library: 'Open library', custom: 'Your exercise' }[ex.src];
 
+    const playLoad = ui.loadAnim; ui.loadAnim = false; // set when the page opens or a session is saved
     const load = sug && sug.w && ex.equip === 'Barbell' ? loadBar(sug.w, u) : null;
     const next = sug
       ? `<div class="next-main">
@@ -541,7 +561,7 @@
           <span class="next-reps"><span class="muted">×</span> ${sug.reps.join(', ')} <small>reps</small></span>
           <span class="dir dir-${sug.dir}">${{ up: 'Increase', reps: 'Add reps', hold: 'Hold', down: 'Reset' }[sug.dir]}</span>
         </div>
-        ${load && load.plates.length ? `<figure class="load">
+        ${load && load.plates.length ? `<figure class="load${playLoad ? ' animate' : ''}">
           ${barbellSvg(load, u)}
           <figcaption>Each side: <strong>${load.plates.map((p) => fmt(p.w)).join(' + ')}</strong> ${u}${load.rest ? `, plus ${fmt(load.rest)} ${u} you'll need small plates for` : ''} <span class="muted">on a ${load.bar} ${u} bar</span></figcaption>
         </figure>` : ''}
@@ -654,11 +674,16 @@
     if (!save()) { db.sessions.pop(); db.outbox.pop(); return; }
     delete drafts[ex.id];
     const nb = bestE1(session);
+    const prevReps = Math.max(0, ...before.filter((s) => topWeight(s) === 0).map((s) => Math.max(...s.sets.map((x) => x.r))));
+    const reps = Math.max(...sets.map((x) => x.r));
     if (before.length && nb > prevBest && topWeight(session) > 0) {
-      toast(`Saved. New best: estimated 1RM ${fmt(Math.round(toU(nb) * 10) / 10)} ${db.unit}.`);
+      prMoment(ex.name, `Estimated 1-rep max ${fmt(Math.round(toU(nb) * 10) / 10)} ${db.unit}`, `up from ${fmt(Math.round(toU(prevBest) * 10) / 10)}`);
+    } else if (topWeight(session) === 0 && prevReps && reps > prevReps) {
+      prMoment(ex.name, `${reps} reps in one set`, `up from ${prevReps}`);
     } else {
       toast('Session saved.');
     }
+    ui.loadAnim = true;
     renderDetail();
     renderList();
     $('.next')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -724,6 +749,24 @@
     }
     return vol;
   }
+
+  // Empty pages get a drawing instead of a bare sentence: an unloaded bar, or a few plates for the community
+  function emptyArt(kind) {
+    if (kind === 'bar') return `<svg class="empty-svg" viewBox="0 0 240 70" aria-hidden="true">
+        <rect class="bar-shaft" x="30" y="32" width="180" height="6" rx="1"/>
+        <rect class="bar-sleeve" x="0" y="30" width="62" height="10" rx="2"/><rect class="bar-sleeve" x="178" y="30" width="62" height="10" rx="2"/>
+        <rect class="bar-collar" x="58" y="26" width="7" height="18" rx="1"/><rect class="bar-collar" x="175" y="26" width="7" height="18" rx="1"/>
+        <rect class="ghost-plate" x="40" y="8" width="12" height="54" rx="2"/><rect class="ghost-plate" x="188" y="8" width="12" height="54" rx="2"/>
+      </svg>`;
+    const plate = (cx, cy, r, c) => `<g><circle class="plate-${c}" cx="${cx}" cy="${cy}" r="${r}"/><circle class="plate-rim" cx="${cx}" cy="${cy}" r="${r - 5}"/><circle class="plate-hub" cx="${cx}" cy="${cy}" r="${r * 0.18}"/></g>`;
+    return `<svg class="empty-svg" viewBox="0 0 240 90" aria-hidden="true">${plate(78, 50, 36, 'blue')}${plate(162, 50, 36, 'yellow')}${plate(120, 44, 42, 'red')}</svg>`;
+  }
+  const emptyState = (kind, title, text, actions = '') => `<div class="empty-state">
+      ${emptyArt(kind)}
+      <h2>${title}</h2>
+      <p>${text}</p>
+      ${actions ? `<div class="btn-row">${actions}</div>` : ''}
+    </div>`;
 
   // A competition plate with a number stamped on it
   const plateStamp = (n, label, color) => `<div class="stamp">
@@ -795,7 +838,8 @@
     const el = $('#view-history');
     const all = [...db.sessions].sort((a, b) => b.date.localeCompare(a.date) || b.t - a.t);
     if (!all.length) {
-      el.innerHTML = `<div class="page-inner"><h1>History</h1><p class="muted">Sessions you log show up here, grouped by day.</p><p><a href="#/">Browse exercises</a></p></div>`;
+      el.innerHTML = `<div class="page-inner"><h1>History</h1>
+        ${emptyState('bar', 'Nothing logged yet', 'Log your first session and this page fills in: a calendar of training days, sets per week, and every personal record.', '<a class="btn primary" href="#/">Pick an exercise</a>')}</div>`;
       return;
     }
     const days = new Map();
@@ -1302,8 +1346,9 @@
       const w = p.w >= 20 || (unit === 'lb' && p.w >= 35) ? 15 : p.w >= 10 ? 12 : 9;
       const h = PLATE_H[p.w] || 34;
       if (o + w > 112) break;
-      right.push(`<rect class="plate plate-${p.color}" x="${114 - o - w}" y="${cy - h / 2}" width="${w}" height="${h}" rx="2"/>`);
-      right.push(`<rect class="plate plate-${p.color}" x="${W - 114 + o}" y="${cy - h / 2}" width="${w}" height="${h}" rx="2"/>`);
+      const n = right.length / 2;
+      right.push(`<rect class="plate plate-l plate-${p.color}" style="--i:${n}" x="${114 - o - w}" y="${cy - h / 2}" width="${w}" height="${h}" rx="2"/>`);
+      right.push(`<rect class="plate plate-r plate-${p.color}" style="--i:${n}" x="${W - 114 + o}" y="${cy - h / 2}" width="${w}" height="${h}" rx="2"/>`);
       o += w + 2;
     }
     return `<svg class="barbell" viewBox="0 0 ${W} ${H}" role="img" aria-label="Plates per side: ${load.plates.map((p) => fmt(p.w)).join(', ') || 'none'}">
@@ -1787,9 +1832,8 @@
     }
     if (!acct.user) {
       el.innerHTML = `<div class="page-inner">${head}
-        <div class="notice"><p>Sign in to see what friends and your gym are lifting, and to share your own sessions.</p>
-        <div class="btn-row"><button type="button" class="btn primary" data-act="auth" data-mode="register">Create account</button>
-        <button type="button" class="btn" data-act="auth" data-mode="login">Sign in</button></div></div></div>`;
+        ${emptyState('crew', 'Lift with your friends', 'Sign in to see what friends and your gym are lifting, climb the leaderboards, and share your own sessions.', `<button type="button" class="btn primary" data-act="auth" data-mode="register">Create account</button>
+        <button type="button" class="btn" data-act="auth" data-mode="login">Sign in</button>`)}</div>`;
       return;
     }
     el.innerHTML = `<div class="page-inner">${head}<div id="comm-body" class="comm-body"><p class="muted">Loading…</p></div></div>`;
@@ -1821,8 +1865,8 @@
   function renderFeed() {
     const body = $('#comm-body');
     if (!comm.feed.length) {
-      body.innerHTML = `<div class="notice"><p>Nothing here yet. Sessions you log, and those of people you follow and your gym, show up here.</p>
-        <p><a href="#/community/people">Find people to follow</a>${acct.user.gym ? '' : ' or <a href="#/community/gym">join your gym</a>'}.</p></div>`;
+      body.innerHTML = emptyState('crew', 'Your feed is empty', 'Sessions you log, and those of people you follow and your gym, show up here.',
+        `<a class="btn primary" href="#/community/people">Find people to follow</a>${acct.user.gym ? '' : '<a class="btn" href="#/community/gym">Join your gym</a>'}`);
       return;
     }
     const days = new Map();
@@ -1981,8 +2025,15 @@
     const h = decodeURIComponent(location.hash.replace(/^#/, '')) || '/';
     const m = h.match(/^\/ex\/(.+)$/);
     ui.view = h.startsWith('/history') ? 'history' : h.startsWith('/settings') ? 'settings' : h.startsWith('/community') ? 'community' : h.startsWith('/plan') ? 'plan' : 'train';
+    const prevEx = ui.exId, prevView = ui.lastView;
     ui.exId = m ? m[1] : null;
+    if (ui.exId && ui.exId !== prevEx) ui.loadAnim = true;
+    ui.lastView = ui.view;
     document.body.classList.toggle('has-detail', !!ui.exId);
+    if (prevView && (prevView !== ui.view || (ui.view === 'train' && prevEx !== ui.exId))) {
+      const v = ui.view === 'train' ? $('#detail') : $('#view-' + ui.view);
+      if (v) { v.classList.remove('view-in'); void v.offsetWidth; v.classList.add('view-in'); }
+    }
     $('#view-train').hidden = ui.view !== 'train';
     $('#view-history').hidden = ui.view !== 'history';
     $('#view-settings').hidden = ui.view !== 'settings';
