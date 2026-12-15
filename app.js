@@ -835,7 +835,7 @@
         issues.push({ kind: 'add', weight: 100 + lo, group: g, title: `Add ${g.toLowerCase()} work`, text: `Nothing in your plan trains ${g.toLowerCase()}. Aim for at least ${lo} sets a week.`, suggest: pick(g) });
       } else if (v < lo) {
         issues.push({ kind: 'add', weight: 50 + (lo - v), group: g, title: `More ${g.toLowerCase()} volume`, text: `${g} gets about ${r1(v)} sets a week. Most people grow best with ${lo}–${hi}.`, suggest: pick(g) });
-      } else if (v > hi + 2) {
+      } else if (v > hi) {
         // Suggest dropping the planned exercise that leans most on this muscle, if the muscle stays in range without it.
         const cands = items.filter((x) => muscleShare(x.ex)[g] === 1)
           .sort((a, b) => (a.ex.kind === 'i' ? -1 : 1) - (b.ex.kind === 'i' ? -1 : 1) || b.it.sets - a.it.sets);
