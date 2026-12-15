@@ -1,5 +1,0 @@
-# Only index.php is public. Config, library code and the schema are not.
-Options -Indexes
-<FilesMatch "^(config\.php|config\.example\.php|schema\.sql)$">
-  Require all denied
-</FilesMatch>

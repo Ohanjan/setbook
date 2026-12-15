@@ -13,35 +13,31 @@ To put it on your home screen, where it opens full screen and works with no sign
 
 Settings has the same instructions, and an Install button where the browser offers one.
 
-On that site your log is kept in the phone's browser (`localStorage`, key `setbook.v1`). Accounts, sync between devices and the community need the PHP server below; GitHub Pages can't run PHP, so there the Sign in button explains that.
+Without an account your log is kept in that browser (`localStorage`, key `setbook.v1`). Create an account (Sign in, top right) to back it up, use it on more than one device, and join the community and leaderboards. Accounts are stored in Supabase, so they work on GitHub Pages too.
 
 ## Run it yourself
 
-**Static, for working on the app** (log, plan and guide, no accounts): serve the folder, for example
+Serve the folder, for example
 
 ```
 python -m http.server 5178 --directory gym-log
 ```
 
-After changing `styles.css`, `app.js` or `data/`, change the `?v=` value on their links in `index.html`, so browsers fetch the new copies instead of mixing old and new files.
+After changing `styles.css`, `app.js` or `data/`, change the `?v=` value on their links in `index.html`, so browsers fetch the new copies instead of mixing old and new files. After changing `sw.js`, change its `CACHE` name.
 
 The app also opens straight from `index.html`, but then the offline cache and home-screen install are off, because browsers only allow them over http(s).
 
-**With accounts and the community features** (PHP 8.0+ and MySQL 5.7+ / MariaDB 10.4+):
+Accounts talk to the Supabase project named in `app.js` (`SB_URL`, `SB_KEY`) from any address, local or live. The key there is the project's publishable key, which is meant to be public: row-level security in the database decides what each user can read and change.
 
-1. Create a database and a user, for example in phpMyAdmin or with
-   `CREATE DATABASE setbook CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
-2. Run `api/schema.sql` in that database. If you created the database from an earlier version, also run the files in `api/migrations/` in order.
-3. Copy `api/config.example.php` to `api/config.php` and fill in the DSN, user and password. `config.php` is gitignored.
-4. Serve the `gym-log` folder with PHP. Locally (XAMPP installs PHP at `C:\xampp\php\php.exe`):
+### Your own Supabase project
 
-   ```
-   C:\xampp\php\php.exe -S 127.0.0.1:5178 -t gym-log
-   ```
+1. Create a project at supabase.com (the free plan is enough).
+2. Run `supabase/schema.sql` once in its SQL editor.
+3. Under **Authentication > Sign In / Providers > Email**, turn off **Confirm email**, unless you set up your own email sender (Authentication > Emails > SMTP Settings). The built-in sender only delivers to members of your Supabase team, so new users could never confirm.
+4. Under **Authentication > URL Configuration**, set the Site URL to where the app is served.
+5. Put the project URL and its publishable key (Project Settings > API Keys) into `SB_URL` and `SB_KEY` in `app.js`, and the URL into `connect-src` in the Content-Security-Policy in `index.html`. Never put a secret or `service_role` key in the app.
 
-   On shared hosting, upload the folder; Apache reads `api/.htaccess`, which blocks `config.php`, `schema.sql` and `api/lib/`.
-
-Serve over HTTPS in production so the session cookie gets the `Secure` flag.
+With Confirm email off, an account can be made with any email address, and password reset emails need your own email sender.
 
 ## Files
 
@@ -50,7 +46,7 @@ Serve over HTTPS in production so the session cookie gets the `Secure` flag.
 - `data/curated.js`: hand-picked exercises (classic, research-backed, trending), with cues and notes
 - `data/library.js`: about 820 more exercises, generated from wger.de by `tools/build_library.py`
 - `tools/wger_raw.json`: the raw wger dump the library is built from
-- `api/`: the PHP JSON API (`index.php?a=<action>`), `schema.sql`, and `config.example.php`
+- `supabase/schema.sql`: the database: tables, row-level security, validation, and the functions the app calls (sync, feed, people, gyms, leaderboard)
 
 ## Plan and guide
 
@@ -61,9 +57,9 @@ Serve over HTTPS in production so the session cookie gets the `Secure` flag.
 
 ## Accounts and sync
 
-- Signed in, each account has its own copy of the log in `localStorage` (`setbook.v1.u<id>`), so the app keeps working offline. Changes go into an outbox and are sent to `api/index.php?a=sync`, which also returns everything changed since the last sync (a per-user revision counter). The newest change to an item wins.
+- Signed in, each account has its own copy of the log in `localStorage` (`setbook.v1.u<id>`), so the app keeps working offline. Changes go into an outbox and are sent to the `sync` database function, which also returns everything changed since the last sync (a per-user revision counter). The newest change to an item wins.
 - The first time someone signs in on a browser, the signed-out log there is copied into their account once. It is then marked as claimed, so a second account on the same browser starts empty.
-- Notes are private: they are only returned to their owner. Sessions are visible to followers and gym members only while "Share my training" is on.
+- Notes are private: they live in their own table that only the owner can read. Sessions are visible to other signed-in users (feed, leaderboards) only while "Share my training" is on.
 
 ## Community
 
@@ -74,14 +70,12 @@ Serve over HTTPS in production so the session cookie gets the `Secure` flag.
 
 ## Security
 
-- Passwords: `password_hash` / `password_verify` (bcrypt by default), rehashed when PHP's default changes.
-- Sessions: PHP sessions in an `httponly`, `SameSite=Lax` cookie (`Secure` over HTTPS), strict mode, new session id on sign-in and sign-out.
-- CSRF: every POST needs the `X-CSRF-Token` header (compared with `hash_equals`) and a JSON body.
-- SQL: PDO prepared statements only, with emulated prepares off.
-- Ownership: every owned table is keyed by `(user_id, id)`, and `user_id` always comes from the server session, so no request can write another user's rows.
-- Rate limits: failed sign-ins per email and per IP, sign-ups per IP, new gyms per user (see `config.php`).
-- Output: the API returns JSON only (`nosniff`, no-store); the browser escapes every user string before display.
-
+- Sign-in: Supabase Auth (passwords hashed with bcrypt, short-lived access tokens refreshed with a rotating refresh token). The app keeps the tokens in `localStorage`.
+- Row-level security on every table. Writes always belong to the signed-in user: triggers set `user_id` from the token, and policies check it on read and update, so no request can change someone else's rows. Nothing is readable without signing in.
+- Validation in the database: weights 0 to 1500 kg, 1 to 200 reps, 1 to 40 sets, dates up to two days ahead, lengths of names and notes, the plan's shape. Top weight and estimated 1RM are computed by the database, so leaderboards can't be fed made-up numbers through the API.
+- Functions run with the caller's permissions (`security invoker`). The two exceptions are the trigger that creates a profile on sign-up and `username_available`, which only answers yes or no.
+- New gyms are limited to 5 a day per account.
+- Content-Security-Policy in `index.html` allows scripts only from the site itself and connections only to the site and the Supabase project; the app escapes every user string before display.
 
 ## How "next session" is worked out
 
