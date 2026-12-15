@@ -4,13 +4,29 @@ A training log that runs in the browser. Pick an exercise, log your sets, and it
 
 ## Run it
 
-Double-click `index.html` to open it in a browser, or serve the folder from the parent directory:
+**Without a server** (log only, data stays in the browser): open `index.html`, or serve the folder statically, for example GitHub Pages or
 
 ```
 python -m http.server 5178 --directory gym-log
 ```
 
-There is no build step and no backend. Data is kept in the browser's `localStorage` under the key `setbook.v1`. Use Settings → Export backup to keep a copy.
+Data is kept in `localStorage` under `setbook.v1`. When no Setbook API answers, the app hides sign-in and the Community tab and works exactly as before.
+
+**With accounts and the community features** (PHP 8.0+ and MySQL 5.7+ / MariaDB 10.4+):
+
+1. Create a database and a user, for example in phpMyAdmin or with
+   `CREATE DATABASE setbook CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
+2. Run `api/schema.sql` in that database.
+3. Copy `api/config.example.php` to `api/config.php` and fill in the DSN, user and password. `config.php` is gitignored.
+4. Serve the `gym-log` folder with PHP. Locally (XAMPP installs PHP at `C:\xampp\php\php.exe`):
+
+   ```
+   C:\xampp\php\php.exe -S 127.0.0.1:5178 -t gym-log
+   ```
+
+   On shared hosting, upload the folder; Apache reads `api/.htaccess`, which blocks `config.php`, `schema.sql` and `api/lib/`.
+
+Serve over HTTPS in production so the session cookie gets the `Secure` flag.
 
 ## Files
 
@@ -18,6 +34,30 @@ There is no build step and no backend. Data is kept in the browser's `localStora
 - `data/curated.js`: hand-picked exercises (classic, research-backed, trending), with cues and notes
 - `data/library.js`: about 820 more exercises, generated from wger.de by `tools/build_library.py`
 - `tools/wger_raw.json`: the raw wger dump the library is built from
+- `api/`: the PHP JSON API (`index.php?a=<action>`), `schema.sql`, and `config.example.php`
+
+## Accounts and sync
+
+- Signed in, each account has its own copy of the log in `localStorage` (`setbook.v1.u<id>`), so the app keeps working offline. Changes go into an outbox and are sent to `api/index.php?a=sync`, which also returns everything changed since the last sync (a per-user revision counter). The newest change to an item wins.
+- The first time someone signs in on a browser, the signed-out log there is copied into their account once. It is then marked as claimed, so a second account on the same browser starts empty.
+- Notes are private: they are only returned to their owner. Sessions are visible to followers and gym members only while "Share my training" is on.
+
+## Community
+
+- **Feed**: your sessions, those of people you follow, and of members of your gym, newest first. A session is marked PR when its estimated 1RM beats that person's earlier best on the same exercise.
+- **People**: search by username or name, follow and unfollow.
+- **Gym**: join or add a gym, then see a leaderboard per exercise by best estimated 1RM (Epley), over 90 days or all time.
+
+## Security
+
+- Passwords: `password_hash` / `password_verify` (bcrypt by default), rehashed when PHP's default changes.
+- Sessions: PHP sessions in an `httponly`, `SameSite=Lax` cookie (`Secure` over HTTPS), strict mode, new session id on sign-in and sign-out.
+- CSRF: every POST needs the `X-CSRF-Token` header (compared with `hash_equals`) and a JSON body.
+- SQL: PDO prepared statements only, with emulated prepares off.
+- Ownership: every owned table is keyed by `(user_id, id)`, and `user_id` always comes from the server session, so no request can write another user's rows.
+- Rate limits: failed sign-ins per email and per IP, sign-ups per IP, new gyms per user (see `config.php`).
+- Output: the API returns JSON only (`nosniff`, no-store); the browser escapes every user string before display.
+
 
 ## How "next session" is worked out
 
