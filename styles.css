@@ -315,21 +315,62 @@ textarea:focus { outline: none; border-color: var(--ink); }
 .resume { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
 .resume a { display: flex; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); text-decoration: none; font-weight: 600; }
 .resume a:hover span:first-child { text-decoration: underline; }
-.home { max-width: 640px; padding-top: 18px; }
-.home-head { display: grid; gap: 14px; margin-bottom: 18px; }
-.home-head h1 { font-size: 52px; line-height: 0.95; }
-.day-pick { flex-wrap: wrap; justify-self: start; }
-.today { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+/* Home dashboard */
+.dash { max-width: 680px; padding-top: 10px; display: grid; gap: 16px; }
+.dash-head { display: grid; gap: 14px; padding-bottom: 6px; }
+.dash-date { font-size: 44px; line-height: 1; font-weight: 800; font-stretch: 74%; letter-spacing: -0.015em; }
+.dash-week { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.week-strip { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; }
+.wd { display: grid; justify-items: center; gap: 4px; width: 34px; }
+.wd-name { font-size: 11px; font-weight: 650; color: var(--muted); }
+.wd-plate { width: 30px; height: 30px; border-radius: 50%; background: var(--sunk); position: relative; }
+.wd-plate::after { content: ''; position: absolute; inset: 11px; border-radius: 50%; background: var(--bg); }
+.wd-done .wd-plate, .wd-done-today .wd-plate { background: var(--p-blue); box-shadow: inset 0 0 0 3px rgba(0, 0, 0, 0.18); }
+.wd-future .wd-plate { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.wd-today .wd-plate { background: transparent; box-shadow: inset 0 0 0 2px var(--ink); }
+.wd-today .wd-name, .wd-done-today .wd-name { color: var(--ink); }
+.streak { display: flex; align-items: baseline; gap: 6px; font-size: 13px; color: var(--ink-2); padding-left: 16px; border-left: 1px solid var(--line-strong); }
+.streak b { font-size: 26px; font-weight: 800; font-stretch: 72%; color: var(--ink); font-variant-numeric: tabular-nums; }
+.week-line { color: var(--ink-2); }
+.week-line strong { color: var(--ink); }
+
+.dash-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 18px 20px; }
+.dash-kicker { font-size: 13px; font-weight: 650; color: var(--muted); }
+.dash-h { font-size: 17px; margin-bottom: 8px; }
+.workout { display: grid; gap: 12px; border-top: 4px solid var(--p-red); }
+.workout h2 { font-size: 30px; font-stretch: 76%; font-weight: 800; line-height: 1.05; }
+.workout-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.workout-count { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.workout-count b { font-size: 22px; font-weight: 800; font-stretch: 72%; color: var(--ink); }
+.workout-progress { height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
+.workout-progress span { display: block; height: 100%; background: var(--good); border-radius: 3px; transition: width 0.4s ease; }
+.workout-foot { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.workout-foot .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; text-decoration: none; }
+.workout .day-pick { justify-self: start; }
+.today { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; }
 .today li + li { border-top: 1px solid var(--line); }
-.today a { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; padding: 14px 18px; text-decoration: none; }
+.today a { display: grid; grid-template-columns: 20px 1fr auto; gap: 1px 12px; padding: 12px 14px; text-decoration: none; align-items: center; }
 .today a:hover { background: var(--bg); }
+.today-check { grid-row: 1 / span 2; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.today li.done .today-check { background: var(--good); box-shadow: none; }
+.today li.done .today-check::after { content: ''; display: block; width: 5px; height: 9px; margin: 3px 0 0 6px; border: solid var(--surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .today-name { font-weight: 650; }
-.today-sets { grid-row: 2; font-size: 13px; color: var(--muted); }
-.today-target { grid-row: 1 / span 2; grid-column: 2; align-self: center; font-size: 22px; font-weight: 800; font-stretch: 72%; font-variant-numeric: tabular-nums; }
+.today-sets { grid-row: 2; grid-column: 2; font-size: 13px; color: var(--muted); }
+.today-target { grid-row: 1 / span 2; grid-column: 3; font-size: 20px; font-weight: 800; font-stretch: 72%; font-variant-numeric: tabular-nums; }
 .today-target.quiet { font-size: 14px; font-weight: 600; font-stretch: 100%; color: var(--muted); }
 .today li.done .today-target { color: var(--good); }
 .today li.done .today-name { color: var(--muted); }
-.home-foot { margin-top: 14px; font-size: 14px; }
+
+.pr-list { list-style: none; margin: 0; padding: 0; }
+.pr-list li + li { border-top: 1px solid var(--line); }
+.pr-list a { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; padding: 10px 0; text-decoration: none; }
+.pr-list a:hover .pr-name { text-decoration: underline; }
+.pr-name { font-weight: 650; display: grid; }
+.pr-name small { font-size: 12px; font-weight: 400; color: var(--muted); }
+.pr-val { font-size: 20px; font-weight: 800; font-stretch: 72%; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dash-resume .resume { border-top: 0; }
+.dash-resume .resume li:last-child a { border-bottom: 0; }
+.dash-resume .resume a { padding: 10px 0; }
 
 /* ---------- pages ---------- */
 .page-inner { max-width: 760px; margin: 0 auto; padding: 34px 20px 80px; }
@@ -650,7 +691,12 @@ dialog h2 { font-size: 24px; font-weight: 800; font-stretch: 78%; }
   .day li { flex-wrap: wrap; gap: 2px 10px; }
   .day li .day-sets { flex-basis: 100%; }
   .day-sets { text-align: left; }
-  .home-head h1 { font-size: 40px; }
+  .dash-date { font-size: 34px; }
+  .dash-week { gap: 10px 18px; }
+  .streak { border-left: 0; padding-left: 0; }
+  .dash-resume { display: none; }
+  .dash-card { padding: 16px; }
+  .workout h2 { font-size: 26px; }
   .page-inner > h1, .plan-head h1 { font-size: 34px; }
 }
 @media (max-width: 520px) {

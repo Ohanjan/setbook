@@ -383,55 +383,144 @@
 
   // Home: today's plan day with the next target for each exercise, or a nudge to build a plan.
   const home = { day: null };
+  // ---------- home dashboard (the start page: #/ with no exercise open) ----------
   function renderEmptyDetail() {
     const days = planDays();
-    if (days.length) {
-      const day = days.find((d) => d.id === home.day) || days[0];
-      home.day = day.id;
+    const all = db.sessions;
+    const todayIso = today();
+    if (!all.length && !days.length) return renderStartDetail();
+
+    // Which plan day to show: the one you picked, else the day after the last one you trained, else the first
+    let day = days.find((d) => d.id === home.day);
+    if (!day && days.length) {
+      const lastDate = all.reduce((m, s) => (s.date > m ? s.date : m), '');
+      const lastDay = days.findIndex((d) => d.items.some((it) => all.some((s) => s.ex === it.ex && s.date === lastDate)));
+      day = lastDate === todayIso && lastDay >= 0 ? days[lastDay] : days[(lastDay + 1) % days.length] || days[0];
+    }
+    if (day) home.day = day.id;
+
+    const mon = mondayOf(new Date());
+    const monIso = isoDay(mon);
+    const trained = new Set(all.map((s) => s.date));
+    const week = [0, 1, 2, 3, 4, 5, 6].map((i) => {
+      const d = addDays(mon, i);
+      const iso = isoDay(d);
+      const state = iso === todayIso ? (trained.has(iso) ? 'done today' : 'today') : iso > todayIso ? 'future' : trained.has(iso) ? 'done' : 'rest';
+      return `<li class="wd wd-${state.replace(' ', '-')}" title="${fmtDate(iso)}: ${trained.has(iso) ? 'trained' : iso > todayIso ? 'coming up' : 'rest'}">
+          <span class="wd-name">${d.toLocaleDateString(undefined, { weekday: 'narrow' })}</span>
+          <span class="wd-plate" aria-hidden="true"></span>
+          <span class="sr">${fmtDate(iso)}, ${trained.has(iso) ? 'trained' : iso > todayIso ? 'coming up' : 'rest day'}</span>
+        </li>`;
+    }).join('');
+    const streak = weekStreak();
+    const setsIn = (from, to) => all.reduce((a, s) => a + (s.date >= from && s.date <= to ? s.sets.length : 0), 0);
+    const thisWeek = setsIn(monIso, todayIso);
+    const lastWeek = setsIn(isoDay(addDays(mon, -7)), isoDay(addDays(mon, -1)));
+    const sessionsThisWeek = new Set(all.filter((s) => s.date >= monIso).map((s) => s.date)).size;
+    const tonnage = all.reduce((a, s) => a + (s.date >= monIso ? s.sets.reduce((b, x) => b + x.w * x.r, 0) : 0), 0);
+
+    // Today's workout from the plan
+    let workout = '';
+    if (day) {
+      let doneN = 0, firstOpen = null;
       const rows = day.items.map((it) => {
         const ex = BY_ID.get(it.ex);
         if (!ex) return '';
         const hist = sessionsFor(ex.id);
         const sug = suggest(ex, hist);
-        const doneToday = hist[0] && hist[0].date === today();
+        const doneToday = hist[0] && hist[0].date === todayIso;
+        if (doneToday) doneN++; else if (!firstOpen) firstOpen = ex;
         const target = sug ? (sug.w ? `${fmt(sug.w)} ${db.unit} × ${sug.reps[0]}` : `${sug.reps[0]} reps`) : 'First time';
         return `<li${doneToday ? ' class="done"' : ''}><a href="#/ex/${encodeURIComponent(ex.id)}">
+          <span class="today-check" aria-hidden="true"></span>
           <span class="today-name">${esc(ex.name)}</span>
-          <span class="today-sets">${it.sets} sets</span>
-          <span class="today-target${sug && !doneToday ? '' : ' quiet'}">${doneToday ? 'Logged today' : esc(target)}</span>
+          <span class="today-sets">${it.sets} sets${doneToday ? ', logged today' : ''}</span>
+          <span class="today-target${sug && !doneToday ? '' : ' quiet'}">${doneToday ? 'Done' : esc(target)}</span>
         </a></li>`;
       }).join('');
-      $('#detail').innerHTML = `<div class="home">
-        <div class="home-head">
-          <h1>${esc(day.name)}</h1>
+      const n = day.items.length;
+      workout = `<section class="dash-card workout">
+          <div class="workout-head">
+            <div>
+              <p class="dash-kicker">${doneN === n && n ? 'Workout done' : 'Today’s workout'}</p>
+              <h2>${esc(day.name)}</h2>
+            </div>
+            ${n ? `<p class="workout-count"><b>${doneN}</b> of ${n} done</p>` : ''}
+          </div>
+          ${n ? `<div class="workout-progress" aria-hidden="true"><span style="width:${(doneN / n) * 100}%"></span></div>` : ''}
           ${days.length > 1 ? `<div class="seg day-pick" role="group" aria-label="Plan day">${days.map((d) => `<button type="button" data-act="home-day" data-day="${esc(d.id)}" aria-pressed="${d.id === day.id}">${esc(d.name)}</button>`).join('')}</div>` : ''}
-        </div>
-        ${day.items.length ? `<ul class="today">${rows}</ul>` : `<p class="muted">No exercises on this day yet. <a href="#/plan">Edit your plan</a>.</p>`}
-        <p class="home-foot"><a href="#/plan">Edit plan</a></p>
-      </div>`;
-      return;
+          ${n ? `<ul class="today">${rows}</ul>` : `<p class="muted">No exercises on this day yet. <a href="#/plan">Edit your plan</a>.</p>`}
+          <div class="workout-foot">
+            ${firstOpen ? `<a class="btn primary" href="#/ex/${encodeURIComponent(firstOpen.id)}">${doneN ? 'Next' : 'Start with'}: ${esc(firstOpen.name)}</a>` : ''}
+            <a class="link small" href="#/plan">Edit plan</a>
+          </div>
+        </section>`;
+    } else {
+      workout = `<section class="dash-card workout">
+          <p class="dash-kicker">No plan yet</p>
+          <h2>Build your training week</h2>
+          <p class="muted">Pick a template or lay out your own days, and this card shows what to train each time you open Setbook.</p>
+          <div class="workout-foot"><a class="btn primary" href="#/plan">Build a plan</a></div>
+        </section>`;
     }
-    renderStartDetail();
+
+    // Latest personal records
+    const prs = prSessions();
+    const recentPr = all.filter((s) => prs.has(s.id)).sort((a, b) => b.date.localeCompare(a.date) || b.t - a.t).slice(0, 4);
+    const prList = recentPr.length ? `<section class="dash-card">
+        <h2 class="dash-h">Latest personal records</h2>
+        <ul class="pr-list">${recentPr.map((s) => {
+          const e = BY_ID.get(s.ex);
+          const w = topWeight(s) > 0;
+          const val = w ? `${fmt(Math.round(toU(bestE1(s)) * 10) / 10)} ${db.unit}` : `${Math.max(...s.sets.map((x) => x.r))} reps`;
+          return `<li><a href="#/ex/${encodeURIComponent(s.ex)}">
+            <span class="pr-tag">PR</span>
+            <span class="pr-name">${esc(e ? e.name : s.exName)}<small>${w ? 'Estimated 1-rep max' : 'Most reps in a set'}, ${fmtDate(s.date)}</small></span>
+            <span class="pr-val">${val}</span>
+          </a></li>`;
+        }).join('')}</ul>
+      </section>` : '';
+
+    const seen = new Set();
+    const recent = [...all].sort((a, b) => b.date.localeCompare(a.date) || b.t - a.t)
+      .filter((s) => !seen.has(s.ex) && seen.add(s.ex) && BY_ID.has(s.ex)).slice(0, 4);
+
+    $('#detail').innerHTML = `<div class="dash">
+      <header class="dash-head">
+        <p class="dash-date">${new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+        <div class="dash-week">
+          <ol class="week-strip" aria-label="This week">${week}</ol>
+          <p class="streak"><b>${streak}</b> ${streak === 1 ? 'week' : 'weeks'} in a row</p>
+        </div>
+        <p class="week-line">${thisWeek
+          ? `<strong>${thisWeek} set${thisWeek === 1 ? '' : 's'}</strong> over ${sessionsThisWeek} day${sessionsThisWeek === 1 ? '' : 's'} this week${tonnage ? `, ${fmt(Math.round(toU(tonnage)))} ${db.unit} lifted` : ''}.`
+          : 'Nothing logged this week yet.'}${lastWeek ? ` <span class="muted">Last week: ${lastWeek} sets.</span>` : ''}</p>
+      </header>
+      ${workout}
+      ${prList}
+      ${recent.length ? `<section class="dash-card dash-resume">
+        <h2 class="dash-h">Pick up where you left off</h2>
+        <ul class="resume">${recent.map((s) => {
+          const e = BY_ID.get(s.ex);
+          return `<li><a href="#/ex/${encodeURIComponent(e.id)}"><span>${esc(e.name)}</span><span class="muted">${setsSummary(s.sets)}, ${fmtDate(s.date)}</span></a></li>`;
+        }).join('')}</ul>
+      </section>` : ''}
+    </div>`;
   }
 
+  // First visit: nothing logged and no plan
   function renderStartDetail() {
-    const seen = new Set();
-    const recent = [...db.sessions].sort((a, b) => b.date.localeCompare(a.date) || b.t - a.t)
-      .filter((s) => !seen.has(s.ex) && seen.add(s.ex) && BY_ID.has(s.ex)).slice(0, 4);
     $('#detail').innerHTML = `<div class="empty">
       <h1>Pick an exercise</h1>
-      <p>Search the library on the left, log your sets, and Setbook works out what to lift next time.</p>
+      <p>Search the library, log your sets, and Setbook works out what to lift next time.</p>
       <p class="start-plan"><a class="btn" href="#/plan">Build a training plan</a> <span class="muted">so this page shows what to train today.</span></p>
-      ${recent.length ? `<h2>Pick up where you left off</h2><ul class="resume">${recent.map((s) => {
-        const e = BY_ID.get(s.ex);
-        return `<li><a href="#/ex/${encodeURIComponent(e.id)}"><span>${esc(e.name)}</span><span class="muted">${fmtDate(s.date)}</span></a></li>`;
-      }).join('')}</ul>` : `<h2>How the suggestions work</h2>
+      <h2>How the suggestions work</h2>
       <ol class="how">
         <li>Each exercise has a rep range, for example 6–10.</li>
         <li>Stay at a weight and add reps until every set reaches the top of the range.</li>
         <li>Then add one weight step and start again from the bottom.</li>
         <li>Miss the bottom of the range two sessions in a row and it drops the weight about 10%.</li>
-      </ol>`}
+      </ol>
     </div>`;
   }
 
