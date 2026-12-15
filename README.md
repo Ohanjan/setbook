@@ -2,15 +2,28 @@
 
 A training log that runs in the browser. Pick an exercise, log your sets, and it tells you what to lift next time.
 
-## Run it
+## Use it
 
-**Without a server** (log only, data stays in the browser): open `index.html`, or serve the folder statically, for example GitHub Pages or
+Open **https://ohanjan.github.io/setbook/** on your phone or computer. Nothing to install or run.
+
+To put it on your home screen, where it opens full screen and works with no signal:
+
+- **iPhone (Safari):** Share, then Add to Home Screen.
+- **Android (Chrome):** menu, then Install app (or Add to Home screen).
+
+Settings has the same instructions, and an Install button where the browser offers one.
+
+On that site your log is kept in the phone's browser (`localStorage`, key `setbook.v1`). Accounts, sync between devices and the community need the PHP server below; GitHub Pages can't run PHP, so there the Sign in button explains that.
+
+## Run it yourself
+
+**Static, for working on the app** (log, plan and guide, no accounts): serve the folder, for example
 
 ```
 python -m http.server 5178 --directory gym-log
 ```
 
-Data is kept in `localStorage` under `setbook.v1`. When no Setbook API answers, the log, plan and guide work as usual; the Sign in button explains that accounts need the server, and the Community tab says the same.
+The app also opens straight from `index.html`, but then the offline cache and home-screen install are off, because browsers only allow them over http(s).
 
 **With accounts and the community features** (PHP 8.0+ and MySQL 5.7+ / MariaDB 10.4+):
 
@@ -31,6 +44,7 @@ Serve over HTTPS in production so the session cookie gets the `Secure` flag.
 ## Files
 
 - `index.html`, `styles.css`, `app.js`: the app
+- `manifest.webmanifest`, `sw.js`, `icons/`: home-screen install and the offline cache (`tools/make_icons.py` redraws the icons)
 - `data/curated.js`: hand-picked exercises (classic, research-backed, trending), with cues and notes
 - `data/library.js`: about 820 more exercises, generated from wger.de by `tools/build_library.py`
 - `tools/wger_raw.json`: the raw wger dump the library is built from

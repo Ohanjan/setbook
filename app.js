@@ -584,6 +584,8 @@
       <h1>Settings</h1>
       ${accountSection()}
 
+      ${installSection()}
+
       <section class="setting">
         <h2>Units</h2>
         <p class="muted">Weights are stored in kilograms and converted when shown, so switching never changes your numbers.</p>
@@ -621,6 +623,37 @@
         <p class="muted">${EX.filter((e) => e.src !== 'library' && e.src !== 'custom').length} exercises are hand-picked, including newer research-backed variations. The other ${EX.filter((e) => e.src === 'library').length} come from <a href="https://wger.de" target="_blank" rel="noopener">wger.de</a>, an open exercise database licensed <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC-BY-SA 4.0</a>.</p>
       </section>
     </div>`;
+  }
+
+  // ---------- install on a phone ----------
+  let installPrompt = null; // Chrome and Edge on Android hand this over when the app can be installed
+  const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  function installSection() {
+    if (installed() || location.protocol === 'file:') return '';
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const how = installPrompt
+      ? '<button type="button" class="btn primary" data-act="install">Install Setbook</button>'
+      : ios
+        ? '<p class="muted">In Safari, tap the Share button, then Add to Home Screen.</p>'
+        : '<p class="muted">On Android, open the browser menu and choose Install app or Add to Home screen. On a computer, use the install icon in the address bar.</p>';
+    return `<section class="setting">
+        <h2>Install on your phone</h2>
+        <p class="muted">Setbook can sit on your home screen like an app, open full screen, and work with no signal at the gym.</p>
+        ${how}
+      </section>`;
+  }
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    installPrompt = e;
+    if (location.hash === '#/settings') renderSettings();
+  });
+  window.addEventListener('appinstalled', () => {
+    installPrompt = null;
+    toast('Setbook is on your home screen');
+    if (location.hash === '#/settings') renderSettings();
+  });
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
   }
 
   // ---------- training plan ----------
@@ -1682,6 +1715,11 @@
       queue('p', ex.id, null);
       save(); delete drafts[ex.id]; renderDetail();
       toast('Back to the default range and step.');
+    } else if (act === 'install') {
+      if (installPrompt) {
+        installPrompt.prompt();
+        installPrompt.userChoice.finally(() => { installPrompt = null; renderSettings(); });
+      }
     } else if (act === 'export') {
       const { v, unit, sessions, custom, prefs, plan } = db;
       const blob = new Blob([JSON.stringify({ v, unit, sessions, custom, prefs, plan: plan || null }, null, 2)], { type: 'application/json' });
