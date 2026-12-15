@@ -1,7 +1,7 @@
 // Setbook service worker: lets the installed app open with no signal.
 // Same-origin files are fetched from the network first so updates show up at once, and fall back to the
 // cached copy when the network is down or too slow. The API is never cached: sync has its own offline outbox.
-const CACHE = 'setbook-v1';
+const CACHE = 'setbook-v2';
 const SHELL = [
   './',
   'index.html',
@@ -18,7 +18,10 @@ const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 const SLOW_MS = 3000;
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's HTTP cache, so a new worker never stores the previous version's files
+  event.waitUntil(caches.open(CACHE)
+    .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -44,8 +47,11 @@ self.addEventListener('fetch', (event) => {
 
 async function networkFirst(req, isPage) {
   const cache = await caches.open(CACHE);
-  const key = isPage ? 'index.html' : req;
-  const fromNet = fetch(req).then((res) => {
+  // One copy per file: app.js?v=a and app.js?v=b share the key app.js
+  const url = new URL(req.url);
+  const key = isPage ? 'index.html' : url.origin + url.pathname;
+  // no-cache: always ask the server whether the file changed (a cheap 304 when it didn't)
+  const fromNet = fetch(req, { cache: 'no-cache' }).then((res) => {
     if (res.ok) cache.put(key, res.clone());
     return res;
   });
@@ -55,7 +61,7 @@ async function networkFirst(req, isPage) {
     const first = await Promise.race([fromNet, slow]);
     if (first) return first;
   } catch (e) { /* offline: use the cache */ }
-  const cached = await cache.match(key, { ignoreSearch: isPage });
+  const cached = await cache.match(key);
   if (cached) return cached;
   return fromNet; // nothing cached yet: wait for the network after all
 }

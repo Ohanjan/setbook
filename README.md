@@ -23,6 +23,8 @@ On that site your log is kept in the phone's browser (`localStorage`, key `setbo
 python -m http.server 5178 --directory gym-log
 ```
 
+After changing `styles.css`, `app.js` or `data/`, change the `?v=` value on their links in `index.html`, so browsers fetch the new copies instead of mixing old and new files.
+
 The app also opens straight from `index.html`, but then the offline cache and home-screen install are off, because browsers only allow them over http(s).
 
 **With accounts and the community features** (PHP 8.0+ and MySQL 5.7+ / MariaDB 10.4+):
