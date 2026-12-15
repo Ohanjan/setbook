@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f4f3ef" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141516" media="(prefers-color-scheme: dark)">
+  <title>Setbook — training log</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c2410c'/%3E%3Crect x='7' y='10' width='4' height='12' rx='1' fill='white'/%3E%3Crect x='21' y='10' width='4' height='12' rx='1' fill='white'/%3E%3Crect x='11' y='15' width='10' height='2' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/">Setbook</a>
+    <nav class="nav" aria-label="Main">
+      <a href="#/" data-nav="train">Exercises</a>
+      <a href="#/history" data-nav="history">History</a>
+      <a href="#/settings" data-nav="settings">Settings</a>
+    </nav>
+    <div class="unit-switch" role="group" aria-label="Weight unit">
+      <button type="button" data-unit="kg">kg</button>
+      <button type="button" data-unit="lb">lb</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="train" id="view-train">
+      <aside class="browser" aria-label="Exercise library">
+        <div class="browser-controls">
+          <div class="search">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+            <input id="q" type="search" placeholder="Search exercises" autocomplete="off" spellcheck="false" aria-label="Search exercises">
+          </div>
+          <div class="chips" id="src-chips" role="group" aria-label="Source"></div>
+          <div class="selects">
+            <select id="f-group" aria-label="Muscle group"></select>
+            <select id="f-equip" aria-label="Equipment"></select>
+          </div>
+        </div>
+        <div class="list" id="list"></div>
+      </aside>
+      <section class="detail" id="detail" aria-live="polite"></section>
+    </section>
+
+    <section class="page" id="view-history" hidden></section>
+    <section class="page" id="view-settings" hidden></section>
+  </main>
+
+  <dialog id="custom-dlg">
+    <form method="dialog" id="custom-form">
+      <h2>New exercise</h2>
+      <label class="field">Name
+        <input name="name" required maxlength="80" autocomplete="off">
+      </label>
+      <div class="field-row">
+        <label class="field">Muscle group<select name="group"></select></label>
+        <label class="field">Equipment<select name="equip"></select></label>
+      </div>
+      <fieldset class="field">
+        <legend>Type</legend>
+        <label class="radio"><input type="radio" name="kind" value="c" checked> Compound <span>6–10 reps</span></label>
+        <label class="radio"><input type="radio" name="kind" value="i"> Isolation <span>10–15 reps</span></label>
+        <label class="radio"><input type="radio" name="kind" value="b"> Bodyweight <span>8–15 reps</span></label>
+      </fieldset>
+      <div class="dlg-actions">
+        <button type="button" class="btn" value="cancel" id="custom-cancel">Cancel</button>
+        <button type="submit" class="btn primary" value="ok">Add exercise</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="data/curated.js"></script>
+  <script src="data/library.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

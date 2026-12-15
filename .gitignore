@@ -1,0 +1,4 @@
+# Raw wger dump (7 MB). Re-download with the curl line in README.md
+tools/wger_raw.json
+# Server secrets
+api/config.php
