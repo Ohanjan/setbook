@@ -287,13 +287,19 @@ textarea:focus { outline: none; border-color: var(--ink); }
 .chart-change.pos { color: var(--good); font-weight: 600; }
 .chart svg { display: block; width: 100%; height: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
 .chart polyline { stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.chart .area { fill: var(--accent); fill-opacity: 0.09; stroke: none; }
 .chart circle { fill: var(--surface); stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.chart circle.pr { fill: var(--p-red); stroke: var(--surface); stroke-width: 2; }
 .chart .grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
-.chart-scale { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.chart text { fill: var(--muted); stroke: none; font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart text.best { fill: var(--ink); font-size: 12px; font-weight: 750; }
+.chart-scale { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); margin-top: 6px; font-variant-numeric: tabular-nums; }
+.pr-key { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--p-red); margin-right: 6px; vertical-align: -1px; }
 
 .history td { padding: 10px 8px 10px 0; border-top: 1px solid var(--line); vertical-align: top; font-variant-numeric: tabular-nums; }
 .history td:last-child { width: 40px; padding: 4px 0; }
-.h-date { white-space: nowrap; color: var(--muted); width: 130px; }
+.h-date { white-space: nowrap; color: var(--muted); width: 150px; }
+.h-date .pr-tag { margin-left: 6px; vertical-align: 1px; }
 .h-sets { overflow-wrap: anywhere; font-weight: 550; }
 .h-e1 { white-space: nowrap; width: 90px; font-weight: 750; font-stretch: 80%; }
 .h-note { font-size: 13px; color: var(--muted); margin-top: 2px; font-weight: 400; }
@@ -331,8 +337,67 @@ textarea:focus { outline: none; border-color: var(--ink); }
 .page-inner > h1, .plan-head h1 { font-size: 40px; line-height: 1.05; margin-bottom: 6px; }
 .lead { margin: 10px 0 18px; color: var(--ink-2); max-width: 60ch; }
 .sub { font-size: 17px; margin: 26px 0 12px; }
-.day { margin-top: 30px; }
-.day h2 { font-size: 15px; padding-bottom: 8px; border-bottom: 2px solid var(--ink); }
+.day { margin-top: 26px; scroll-margin-top: calc(var(--top) + 16px); border-radius: var(--r-sm); }
+.day h3 { font-size: 15px; padding-bottom: 8px; border-bottom: 2px solid var(--ink); }
+.day.flash { animation: flash 1.4s ease-out; }
+@keyframes flash { from { background: var(--accent-soft); box-shadow: 0 0 0 8px var(--accent-soft); } to { background: transparent; box-shadow: 0 0 0 8px transparent; } }
+.day li .pr-tag { margin-right: auto; }
+.pr-tag { display: inline-flex; align-items: center; height: 19px; padding: 0 6px; border-radius: 3px; background: var(--p-red); color: #fff; font-size: 11px; font-weight: 800; font-stretch: 85%; letter-spacing: 0.02em; }
+
+/* Plate stamps: a stat stamped on a competition plate */
+.stamps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 22px 0 8px; }
+.stamp { display: grid; justify-items: center; gap: 8px; text-align: center; }
+.stamp-plate { position: relative; display: grid; place-items: center; width: 92px; aspect-ratio: 1; border-radius: 50%;
+  box-shadow: inset 0 0 0 7px rgba(0, 0, 0, 0.16), inset 0 0 0 8px rgba(255, 255, 255, 0.22), inset 0 0 0 24px rgba(0, 0, 0, 0.05); }
+.stamp-plate::after { content: ''; position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--bg); box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.18); }
+.stamp-plate b { position: relative; z-index: 1; transform: translateY(-17px); font-size: 22px; font-weight: 800; font-stretch: 70%; line-height: 1; font-variant-numeric: tabular-nums; color: #fff; }
+.stamp-label { font-size: 13px; color: var(--ink-2); line-height: 1.25; }
+.plate-fill-red { background: var(--p-red); } .plate-fill-blue { background: var(--p-blue); }
+.plate-fill-yellow { background: var(--p-yellow); } .plate-fill-green { background: var(--p-green); }
+.plate-fill-yellow b { color: #1b1d20; }
+
+.hist-block { margin-top: 30px; }
+.hist-block h2, .hist-log { font-size: 19px; margin-bottom: 10px; }
+.hist-log { margin-top: 36px; }
+
+/* Training calendar */
+.cal { display: flex; gap: 6px; }
+.cal-days, .cal-col { display: grid; grid-template-rows: 16px repeat(7, 1fr); gap: 3px; }
+.cal-days span { font-size: 10px; line-height: 1; color: var(--muted); align-self: center; }
+.cal { overflow-x: auto; scrollbar-width: none; }
+.cal-grid { display: grid; grid-auto-flow: column; grid-auto-columns: var(--cell); gap: 3px; }
+.cal-days, .cal-col { grid-template-rows: 16px repeat(7, var(--cell)); }
+.cal-days { width: 26px; flex: none; }
+.cal-month { overflow: visible; width: 0; }
+.cal-month { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: visible; }
+.cal { --cell: 19px; }
+.cal-cell { display: block; width: var(--cell); height: var(--cell); border: 0; padding: 0; border-radius: 3px; background: var(--sunk); }
+.cal-future { background: transparent; }
+.cal-cell.lv1 { background: color-mix(in srgb, var(--p-blue) 30%, var(--sunk)); }
+.cal-cell.lv2 { background: color-mix(in srgb, var(--p-blue) 55%, var(--sunk)); }
+.cal-cell.lv3 { background: color-mix(in srgb, var(--p-blue) 80%, var(--sunk)); }
+.cal-cell.lv4 { background: var(--p-blue); }
+.cal-cell.cal-pr { box-shadow: inset 0 0 0 2px var(--p-red); }
+.cal-cell.cal-today { outline: 1.5px solid var(--ink-2); outline-offset: 1px; }
+button.cal-cell { cursor: pointer; }
+button.cal-cell:hover { filter: brightness(1.15); }
+.cal-key { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 10px; font-size: 11px; color: var(--muted); }
+.cal-key .cal-cell { width: 11px; height: 11px; }
+.cal-key span:first-child { margin-right: 2px; }
+.cal-key span:nth-of-type(2) { margin: 0 14px 0 2px; }
+
+/* Weekly working sets */
+.weeks-plot { position: relative; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; height: 150px; border-bottom: 1px solid var(--line-strong); }
+.weeks-labels { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; margin-top: 5px; font-size: 11px; color: var(--muted); }
+.weeks-labels span { white-space: nowrap; }
+.weeks-labels .now { color: var(--ink); font-weight: 650; }
+.weeks-note { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.avg-key { display: inline-block; width: 16px; border-top: 1.5px dashed var(--ink-2); margin-right: 6px; vertical-align: 3px; }
+.wk { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; }
+.wk-bar { position: relative; display: block; min-height: 2px; background: var(--line-strong); border-radius: 3px 3px 0 0; }
+.wk-bar b { position: absolute; left: 0; right: 0; top: -18px; text-align: center; font-size: 12px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.wk-now .wk-bar { background: var(--p-blue); }
+.weeks-avg { position: absolute; left: -4px; right: -4px; height: 0; border-top: 1.5px dashed var(--ink-2); pointer-events: none; }
 .day ul { list-style: none; margin: 0; padding: 0; }
 .day li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .day li a { font-weight: 600; text-decoration: none; }
@@ -582,7 +647,8 @@ dialog h2 { font-size: 24px; font-weight: 800; font-stretch: 78%; }
   .sets { max-width: none; }
   .h-date { width: auto; }
   .history th:nth-child(3), .history td:nth-child(3) { display: none; }
-  .day li { flex-direction: column; gap: 2px; }
+  .day li { flex-wrap: wrap; gap: 2px 10px; }
+  .day li .day-sets { flex-basis: 100%; }
   .day-sets { text-align: left; }
   .home-head h1 { font-size: 40px; }
   .page-inner > h1, .plan-head h1 { font-size: 34px; }
@@ -596,6 +662,9 @@ dialog h2 { font-size: 24px; font-weight: 800; font-stretch: 78%; }
   .board li { padding-right: 12px; }
   .board-val { font-size: 20px; }
   .vol-row { grid-template-columns: 78px 1fr 30px; }
+  .stamps { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 18px; }
+  .wk-bar b { font-size: 10px; }
+  .cal { --cell: 16px; }
   .rating-bars li { grid-template-columns: 84px 1fr 14px; }
   .rb-say { grid-column: 2 / -1; margin-top: -2px; }
 }

@@ -324,32 +324,46 @@
 
   // ---------- detail ----------
   function chartSvg(hist) {
-    const pts = hist.slice(0, 24).reverse();
+    const pts = hist.slice(0, 40).reverse();
     if (pts.length < 2) return '';
     const bw = pts.every((s) => topWeight(s) === 0);
     const vals = pts.map((s) => (bw ? s.sets.reduce((a, x) => a + x.r, 0) : r2(toU(bestE1(s)))));
+    const prs = prSessions();
     // Match the viewBox to the real width so dots stay round
     const W = Math.max(280, Math.round(($('#detail').clientWidth || 640) - 2 * parseFloat(getComputedStyle($('#detail')).paddingLeft || 0)));
-    const H = 150, pl = 10, pr = 10, pt = 14, pb = 14;
+    const H = 220, pl = 44, pr = 16, pt = 22, pb = 28;
     let min = Math.min(...vals), max = Math.max(...vals);
     if (max - min < 1) { min -= 1; max += 1; }
+    const pad = (max - min) * 0.08;
+    const lo = min - pad, hi = max + pad;
     const x = (i) => pl + (i * (W - pl - pr)) / (pts.length - 1);
-    const y = (v) => pt + (1 - (v - min) / (max - min)) * (H - pt - pb);
+    const y = (v) => pt + (1 - (v - lo) / (hi - lo)) * (H - pt - pb);
     const line = vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
-    const dots = vals.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="3"><title>${fmtDate(pts[i].date)}: ${Math.round(v)}</title></circle>`).join('');
+    const area = `${x(0).toFixed(1)},${(H - pb).toFixed(1)} ${line} ${x(vals.length - 1).toFixed(1)},${(H - pb).toFixed(1)}`;
+    const bestI = vals.lastIndexOf(Math.max(...vals));
+    const unitWord = bw ? 'reps' : db.unit;
+    const dots = vals.map((v, i) => {
+      const isPr = prs.has(pts[i].id);
+      return `<circle class="${isPr ? 'pr' : ''}" cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="${isPr ? 4.5 : 3}"><title>${fmtDate(pts[i].date)}: ${fmt(Math.round(v * 10) / 10)} ${unitWord}${isPr ? ', personal record' : ''}</title></circle>`;
+    }).join('');
+    const ticks = [max, (max + min) / 2, min].map((v) => `<line class="grid" x1="${pl}" x2="${W - pr}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text class="tick" x="${pl - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${fmt(Math.round(v))}</text>`).join('');
+    const bx = x(bestI), by = y(vals[bestI]);
+    const anchor = bx > W - 90 ? 'end' : bx < pl + 60 ? 'start' : 'middle';
     const label = bw ? 'Total reps per session' : `Estimated 1-rep max (${db.unit})`;
-    const lastV = vals[vals.length - 1];
-    const firstV = vals[0];
-    const diff = lastV - firstV;
-    const change = diff === 0 ? 'no change' : `${diff > 0 ? '+' : '−'}${fmt(Math.abs(Math.round(diff * 10) / 10))}${bw ? ' reps' : ' ' + db.unit} since ${fmtDate(pts[0].date)}`;
+    const diff = vals[vals.length - 1] - vals[0];
+    const change = diff === 0 ? 'no change' : `${diff > 0 ? '+' : '−'}${fmt(Math.abs(Math.round(diff * 10) / 10))} ${unitWord} since ${fmtDate(pts[0].date)}`;
+    const nPr = pts.filter((s) => prs.has(s.id)).length;
     return `<figure class="chart">
       <figcaption><span>${label}</span><span class="chart-change ${diff > 0 ? 'pos' : ''}">${change}</span></figcaption>
-      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${label}">
-        <line class="grid" x1="${pl}" x2="${W - pr}" y1="${y(max)}" y2="${y(max)}"/>
-        <line class="grid" x1="${pl}" x2="${W - pr}" y1="${y(min)}" y2="${y(min)}"/>
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${label}, ${pts.length} sessions, best ${fmt(Math.round(vals[bestI] * 10) / 10)} ${unitWord}">
+        ${ticks}
+        <polygon class="area" points="${area}"/>
         <polyline points="${line}"/>${dots}
+        <text class="best" x="${bx.toFixed(1)}" y="${(by - 11).toFixed(1)}" text-anchor="${anchor}">Best ${fmt(Math.round(vals[bestI] * 10) / 10)}</text>
+        <text class="tick" x="${pl}" y="${H - 8}">${fmtDate(pts[0].date)}</text>
+        <text class="tick" x="${W - pr}" y="${H - 8}" text-anchor="end">${fmtDate(pts[pts.length - 1].date)}</text>
       </svg>
-      <div class="chart-scale"><span>Low ${fmt(Math.round(Math.min(...vals) * 10) / 10)}, high ${fmt(Math.round(Math.max(...vals) * 10) / 10)}</span><span>Last ${pts.length} sessions</span></div>
+      <div class="chart-scale"><span>${nPr ? `<span class="pr-key"></span>${nPr} personal record${nPr === 1 ? '' : 's'}` : 'No personal records yet'}</span><span>Last ${pts.length} sessions</span></div>
     </figure>`;
   }
 
@@ -452,10 +466,11 @@
         <td><button type="button" class="icon-btn" data-act="rm-set" data-i="${i}" aria-label="Remove set ${i + 1}"${d.sets.length === 1 ? ' disabled' : ''}>${ICON.x}</button></td>
       </tr>`).join('');
 
+    const prSet = prSessions();
     const histRows = hist.map((s) => {
       const bw = topWeight(s) === 0;
       return `<tr>
-        <td class="h-date">${fmtDate(s.date)}</td>
+        <td class="h-date">${fmtDate(s.date)}${prSet.has(s.id) ? ' <span class="pr-tag">PR<span class="sr">, personal record</span></span>' : ''}</td>
         <td class="h-sets">${setsSummary(s.sets)}${s.rir != null ? ` <span class="muted nowrap">${s.rir >= 3 ? '3+' : s.rir} in reserve</span>` : ''}${s.note ? `<div class="h-note">${esc(s.note)}</div>` : ''}</td>
         <td class="h-e1">${bw ? s.sets.reduce((a, x) => a + x.r, 0) + ' reps' : fmt(Math.round(toU(bestE1(s)) * 10) / 10)}</td>
         <td><button type="button" class="icon-btn" data-act="del-session" data-id="${esc(s.id)}" aria-label="Delete session from ${fmtDate(s.date)}">${ICON.x}</button></td>
@@ -564,7 +579,129 @@
     $(`#detail input[data-i="${i}"][data-f="${f}"]`)?.focus();
   }
 
+  // ---------- progress maths ----------
+  // Dates are stored as YYYY-MM-DD in local time; parse them as local days, never as UTC.
+  const parseDay = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
+  const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  const mondayOf = (d) => addDays(d, -((d.getDay() + 6) % 7)); // weeks start on Monday
+
+  // Sessions that beat every earlier session of the same exercise. The first session of an exercise is never a PR.
+  // Weighted: best estimated 1RM. Bodyweight: most reps in one set.
+  let prCache = { key: '', set: new Set() };
+  function prSessions() {
+    const key = db.sessions.length + ':' + db.sessions.reduce((a, s) => a + (s.t || 0), 0);
+    if (prCache.key === key) return prCache.set;
+    const byEx = new Map();
+    for (const s of db.sessions) { if (!byEx.has(s.ex)) byEx.set(s.ex, []); byEx.get(s.ex).push(s); }
+    const set = new Set();
+    for (const list of byEx.values()) {
+      list.sort((a, b) => a.date.localeCompare(b.date) || a.t - b.t);
+      let bestW = 0, bestR = 0, seenW = false, seenR = false;
+      for (const s of list) {
+        if (topWeight(s) > 0) {
+          const v = bestE1(s);
+          if (seenW && v > bestW + 1e-9) set.add(s.id);
+          bestW = Math.max(bestW, v); seenW = true;
+        } else {
+          const v = Math.max(0, ...s.sets.map((x) => x.r));
+          if (seenR && v > bestR) set.add(s.id);
+          bestR = Math.max(bestR, v); seenR = true;
+        }
+      }
+    }
+    prCache = { key, set };
+    return set;
+  }
+
+  // Weeks in a row (ending this week or last) with at least one session
+  function weekStreak() {
+    const weeks = new Set(db.sessions.map((s) => isoDay(mondayOf(parseDay(s.date)))));
+    let w = mondayOf(new Date());
+    if (!weeks.has(isoDay(w))) w = addDays(w, -7);
+    let n = 0;
+    while (weeks.has(isoDay(w))) { n++; w = addDays(w, -7); }
+    return n;
+  }
+
+  // Working sets per tracked muscle between two ISO days, counted the same way as the plan guide
+  function muscleVolume(fromIso, toIso) {
+    const vol = Object.fromEntries(TRACKED.map((g) => [g, 0]));
+    for (const s of db.sessions) {
+      if (s.date < fromIso || s.date > toIso) continue;
+      const ex = BY_ID.get(s.ex);
+      if (!ex) continue;
+      for (const [g, f] of Object.entries(muscleShare(ex))) vol[g] += s.sets.length * f;
+    }
+    return vol;
+  }
+
+  // A competition plate with a number stamped on it
+  const plateStamp = (n, label, color) => `<div class="stamp">
+      <span class="stamp-plate plate-fill-${color}"><b>${n}</b></span>
+      <span class="stamp-label">${label}</span>
+    </div>`;
+
   // ---------- history page ----------
+  function calendarHtml(byDay, prDays) {
+    const WEEKS = window.matchMedia('(max-width: 520px)').matches ? 15 : 22;
+    const end = addDays(mondayOf(new Date()), 6);
+    const start = addDays(mondayOf(new Date()), -7 * (WEEKS - 1));
+    const todayIso = today();
+    const level = (n) => (n === 0 ? 0 : n <= 6 ? 1 : n <= 12 ? 2 : n <= 20 ? 3 : 4);
+    const cols = [];
+    let lastMonth = -1;
+    for (let w = 0; w < WEEKS; w++) {
+      const mon = addDays(start, w * 7);
+      const month = mon.getMonth();
+      const head = month !== lastMonth ? mon.toLocaleDateString(undefined, { month: 'short' }) : '';
+      lastMonth = month;
+      const cells = [];
+      for (let d = 0; d < 7; d++) {
+        const day = addDays(mon, d);
+        const iso = isoDay(day);
+        if (iso > todayIso) { cells.push('<span class="cal-cell cal-future"></span>'); continue; }
+        const list = byDay.get(iso) || [];
+        const sets = list.reduce((a, s) => a + s.sets.length, 0);
+        const pr = prDays.has(iso);
+        const tip = `${fmtDate(iso)}: ${sets ? `${sets} set${sets === 1 ? '' : 's'}${pr ? ', personal record' : ''}` : 'rest'}`;
+        cells.push(sets
+          ? `<button type="button" class="cal-cell lv${level(sets)}${pr ? ' cal-pr' : ''}${iso === todayIso ? ' cal-today' : ''}" data-act="hist-day" data-day="${iso}" title="${tip}" aria-label="${tip}"></button>`
+          : `<span class="cal-cell${iso === todayIso ? ' cal-today' : ''}" title="${tip}"></span>`);
+      }
+      cols.push(`<div class="cal-col"><span class="cal-month">${head}</span>${cells.join('')}</div>`);
+    }
+    const dayNames = ['Mon', '', 'Wed', '', 'Fri', '', 'Sun'];
+    return `<div class="cal" role="group" aria-label="Training days, ${fmtDate(isoDay(start))} to ${fmtDate(isoDay(end))}">
+        <div class="cal-days" aria-hidden="true"><span class="cal-month"></span>${dayNames.map((n) => `<span>${n}</span>`).join('')}</div>
+        <div class="cal-grid">${cols.join('')}</div>
+      </div>
+      <div class="cal-key" aria-hidden="true"><span>Fewer sets</span><i class="cal-cell lv1"></i><i class="cal-cell lv2"></i><i class="cal-cell lv3"></i><i class="cal-cell lv4"></i><span>More</span><i class="cal-cell lv2 cal-pr"></i><span>Personal record</span></div>`;
+  }
+
+  function weeklyBars() {
+    const N = 12;
+    const mon = mondayOf(new Date());
+    const weeks = [];
+    for (let w = N - 1; w >= 0; w--) {
+      const from = addDays(mon, -7 * w);
+      const fromIso = isoDay(from), toIso = isoDay(addDays(from, 6));
+      const sets = db.sessions.reduce((a, s) => a + (s.date >= fromIso && s.date <= toIso ? s.sets.length : 0), 0);
+      weeks.push({ from, sets, now: w === 0 });
+    }
+    const max = Math.max(10, ...weeks.map((w) => w.sets)) * 1.15; // headroom for the numbers on top
+    const done = weeks.filter((w) => !w.now && w.sets);
+    const avg = done.length ? Math.round(done.reduce((a, w) => a + w.sets, 0) / done.length) : 0;
+    return `<div class="weeks" role="img" aria-label="Working sets per week for the last ${N} weeks${avg ? `, about ${avg} on average` : ''}">
+        <div class="weeks-plot">
+          ${weeks.map((w) => `<div class="wk${w.now ? ' wk-now' : ''}"><span class="wk-bar" style="height:${(w.sets / max) * 100}%">${w.sets ? `<b>${w.sets}</b>` : ''}</span></div>`).join('')}
+          ${avg ? `<span class="weeks-avg" style="bottom:${(avg / max) * 100}%"></span>` : ''}
+        </div>
+        <div class="weeks-labels">${weeks.map((w, i) => `<span${w.now ? ' class="now"' : ''}>${w.now ? 'Now' : i % 3 === 0 ? w.from.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : ''}</span>`).join('')}</div>
+      </div>
+      ${avg ? `<p class="weeks-note"><span class="avg-key"></span>Average ${avg} sets a week before this one</p>` : ''}`;
+  }
+
   function renderHistory() {
     const el = $('#view-history');
     const all = [...db.sessions].sort((a, b) => b.date.localeCompare(a.date) || b.t - a.t);
@@ -574,16 +711,43 @@
     }
     const days = new Map();
     for (const s of all) { if (!days.has(s.date)) days.set(s.date, []); days.get(s.date).push(s); }
+    const prs = prSessions();
+    const prDays = new Set(all.filter((s) => prs.has(s.id)).map((s) => s.date));
     const first = all[all.length - 1].date;
     const totalSets = all.reduce((a, s) => a + s.sets.length, 0);
+    const streak = weekStreak();
+    const mon = isoDay(mondayOf(new Date()));
+    const unit = db.unit;
     el.innerHTML = `<div class="page-inner">
       <h1>History</h1>
-      <p class="muted">${days.size} training day${days.size === 1 ? '' : 's'}, ${totalSets} working sets since ${fmtDate(first, true)}.</p>
-      ${[...days].map(([date, list]) => `<section class="day">
-        <h2>${fmtDate(date, true)}</h2>
+      <p class="muted">Since ${fmtDate(first, true)}.</p>
+      <div class="stamps">
+        ${plateStamp(days.size, `training day${days.size === 1 ? '' : 's'}`, 'blue')}
+        ${plateStamp(totalSets, `working set${totalSets === 1 ? '' : 's'}`, 'yellow')}
+        ${plateStamp(prs.size, `personal record${prs.size === 1 ? '' : 's'}`, 'red')}
+        ${plateStamp(streak, `week${streak === 1 ? '' : 's'} in a row`, 'green')}
+      </div>
+      <section class="hist-block">
+        <h2>Training days</h2>
+        ${calendarHtml(days, prDays)}
+      </section>
+      <section class="hist-block">
+        <h2>Working sets per week</h2>
+        ${weeklyBars()}
+      </section>
+      <section class="hist-block">
+        <h2>This week by muscle</h2>
+        <p class="muted small">Sets since Monday. The shaded part of each bar is the usual weekly target.</p>
+        ${volBars(muscleVolume(mon, today()))}
+      </section>
+      <h2 class="hist-log">Every session</h2>
+      ${[...days].map(([date, list]) => `<section class="day" id="d-${date}">
+        <h3>${fmtDate(date, true)}</h3>
         <ul>${list.map((s) => {
           const e = BY_ID.get(s.ex);
-          return `<li><a href="#/ex/${encodeURIComponent(s.ex)}">${esc(e ? e.name : s.exName)}</a><span class="day-sets">${setsSummary(s.sets)}</span></li>`;
+          const pr = prs.has(s.id);
+          const prText = pr ? (topWeight(s) > 0 ? `Best estimated 1RM: ${fmt(Math.round(toU(bestE1(s)) * 10) / 10)} ${unit}` : `Most reps in a set: ${Math.max(...s.sets.map((x) => x.r))}`) : '';
+          return `<li><a href="#/ex/${encodeURIComponent(s.ex)}">${esc(e ? e.name : s.exName)}</a>${pr ? `<span class="pr-tag" title="${prText}">PR<span class="sr">, personal record. ${prText}</span></span>` : ''}<span class="day-sets">${setsSummary(s.sets)}</span></li>`;
         }).join('')}</ul></section>`).join('')}
     </div>`;
   }
@@ -1883,6 +2047,10 @@
 
     if (act === 'more') { ui.limit += 60; renderList(); }
     else if (act === 'home-day') { home.day = a.dataset.day; renderEmptyDetail(); }
+    else if (act === 'hist-day') {
+      const sec = document.getElementById('d-' + a.dataset.day);
+      if (sec) { sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); sec.classList.remove('flash'); void sec.offsetWidth; sec.classList.add('flash'); }
+    }
     else if (act === 'plan-template') { useTemplate(a.dataset.key); renderPlan(); toast('Plan created. Change anything you like.'); }
     else if (act === 'plan-add-day') {
       planEdit((days) => { if (days.length < 7) { const d = { id: 'd' + uid(), name: `Day ${days.length + 1}`, items: [] }; days.push(d); planUi.addDay = d.id; planUi.q = ''; } });
