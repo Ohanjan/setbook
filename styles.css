@@ -524,7 +524,7 @@ button.cal-cell:hover { filter: brightness(1.15); }
 .rb-fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 2px; }
 .rb-v { font-weight: 750; text-align: right; font-variant-numeric: tabular-nums; }
 .rb-say { color: var(--muted); }
-.ex-rating { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px 22px; align-items: start; margin-top: 16px; max-width: 640px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.ex-rating { display: grid; gap: 16px; margin-top: 16px; max-width: 680px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
 .ex-rating-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 15px; }
 .ex-rating-head .muted { font-size: 13px; }
 .stepper { display: inline-flex; align-items: center; border: 1px solid var(--line-strong); border-radius: var(--r-sm); overflow: hidden; }
@@ -707,8 +707,6 @@ dialog h2 { font-size: 24px; font-weight: 800; font-stretch: 78%; }
   .board li { padding-right: 12px; }
   .board-val { font-size: 20px; }
   .vol-row { grid-template-columns: 78px 1fr 30px; }
-  .ex-rating { grid-template-columns: 1fr; }
-  .ex-body .bodymap { max-width: 210px; }
   .stamps { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 18px; }
   .wk-bar b { font-size: 10px; }
   .cal { --cell: 16px; }
@@ -717,31 +715,50 @@ dialog h2 { font-size: 24px; font-weight: 800; font-stretch: 78%; }
 }
 
 /* Muscle picker in the exercise form */
-.muscle-pick { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 14px; align-items: start; }
-.muscle-preview .bodymap { max-width: 120px; }
+.muscle-pick { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 14px; align-items: start; }
+.muscle-fields { display: grid; gap: 4px; min-width: 0; }
+.muscle-preview { position: sticky; top: 0; text-align: center; }
+.muscle-preview .small { margin-top: 4px; font-size: 11px; }
+#custom-body .bm-m { cursor: pointer; }
+#custom-body .bm-m:hover { stroke: var(--ink); stroke-width: 1.2px; }
 .chips.sec-chips { gap: 5px; margin-top: 2px; flex-wrap: wrap; overflow: visible; }
 .muscle-pick legend .small { margin-left: 4px; font-weight: 450; }
-@media (max-width: 520px) { .muscle-pick { grid-template-columns: minmax(0, 1fr) 92px; gap: 10px; } .muscle-preview .bodymap { max-width: 92px; } }
-.chip.pick { display: inline-flex; align-items: center; position: relative; height: 28px; cursor: pointer; }
-.chip.pick input { position: absolute; opacity: 0; pointer-events: none; }
-.chip.pick:has(input:checked) { background: color-mix(in srgb, var(--p-red) 42%, var(--sunk)); border-color: transparent; color: var(--ink); }
-.chip.pick:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pick-hint:empty { display: none; }
+.pick-hint { margin-top: 4px; font-size: 12px; }
+.chip.pick { height: 28px; cursor: pointer; }
+.chip.pick[aria-pressed="true"] { background: color-mix(in srgb, var(--p-red) 42%, var(--sunk)); border-color: transparent; color: var(--ink); }
+.chip.pick-main[aria-pressed="true"] { background: var(--p-red); color: #fff; }
+.sec-group { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 8px; padding-left: 8px; border-left: 2px solid var(--line-strong); }
+.sec-group-name { font-size: 12px; font-weight: 650; color: var(--muted); margin-right: 2px; }
+@media (max-width: 520px) { .muscle-pick { grid-template-columns: minmax(0, 1fr) 104px; gap: 10px; } }
 
 /* Body map */
-.ex-body { display: grid; gap: 6px; justify-items: center; }
-.bm-key { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; justify-content: center; font-size: 12px; color: var(--muted); }
-.bm-dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; }
-.bm-dot-also { margin-left: 6px; }
+/* Detailed body map on exercise pages */
+.ex-muscles { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px 20px; align-items: start; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.mus-figs { display: flex; gap: 10px; align-items: center; }
+.mus-figs .bodymap { width: 168px; }
+.mus-figs .zoom { width: 150px; height: 150px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--sunk) 45%, var(--surface)); }
+.mus-list { font-size: 13px; }
+.mus-h { font-size: 12px; font-weight: 650; color: var(--muted); margin: 0 0 4px; }
+.mus-list ul + .mus-h { margin-top: 10px; }
+.mus-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.mus-list li { display: flex; align-items: center; gap: 7px; cursor: default; }
+.mus-list .small { margin-top: 10px; }
+.bm-dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 2px; }
 .bm-dot-main { background: var(--p-red); } .bm-dot-also { background: color-mix(in srgb, var(--p-red) 42%, var(--sunk)); }
-.ex-rating-main { min-width: 0; }
-.bodymap { display: block; width: 100%; max-width: 230px; height: auto; }
+.bodymap { display: block; width: 100%; height: auto; }
 .bodymap path { stroke: none; }
 .bodymap .bm-base { fill: var(--sunk); }
-.bodymap .bm-idle { fill: color-mix(in srgb, var(--line-strong) 70%, var(--sunk)); }
-.bodymap .bm-main { fill: var(--p-red); }
-.bodymap .bm-also { fill: color-mix(in srgb, var(--p-red) 42%, var(--sunk)); }
-.bodymap .bm-cap { fill: var(--muted); stroke: none; font-size: 10px; font-weight: 600; }
-.bodymap .bm-gap { fill: none; stroke: var(--surface); stroke-width: 1.2; }
+.bodymap .bm-m { fill: color-mix(in srgb, var(--line-strong) 72%, var(--sunk)); stroke: var(--surface); stroke-width: 0.6px; vector-effect: non-scaling-stroke; transition: fill 0.15s; }
+.bodymap .bm-m.is-main { fill: var(--p-red); }
+.bodymap .bm-m.is-also { fill: color-mix(in srgb, var(--p-red) 42%, var(--sunk)); }
+.bodymap .bm-m.hl { stroke: var(--ink); stroke-width: 1.5px; }
+.bodymap .bm-cap { fill: var(--muted); stroke: none; font-size: 13px; font-weight: 600; }
+@media (max-width: 600px) {
+  .ex-muscles { grid-template-columns: 1fr; }
+  .mus-figs .bodymap { width: 52%; }
+  .mus-figs .zoom { width: 44%; height: auto; aspect-ratio: 1; }
+}
 .ex-rating .rating-bars li { grid-template-columns: 84px minmax(60px, 1fr) 14px; }
 .ex-rating .rb-say { grid-column: 2 / -1; margin-top: -3px; }
 .ex-rating .rating-src { grid-column: 1 / -1; }
