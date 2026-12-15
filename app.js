@@ -35,11 +35,14 @@
   // Signed out, data lives under KEY. Signed in, each account has its own copy under KEY + '.u<id>',
   // which also holds the outbox of changes waiting to reach the server.
   const WHO = 'setbook.who';
-  const API = 'api/index.php';
+  // Accounts live on Supabase. The publishable key is meant to be public: the database's row-level security
+  // decides what each signed-in user can read and change (see supabase/schema.sql).
+  const SB_URL = 'https://atqevtcnlqlmzwsjirqo.supabase.co';
+  const SB_KEY = 'sb_publishable_DwginlgweBydWOW0R6Bd4w_Bxiot7fH';
+  const AUTH = 'setbook.auth';
   const acct = {
-    api: false,        // a Setbook API answered on this origin
+    api: true,         // accounts are available (the Supabase project is configured)
     user: null,        // { id, username, displayName, share, gym, ... }
-    csrf: '',
     offline: false,
     syncing: false,
     lastSync: 0,
@@ -1055,34 +1058,133 @@
     constructor(status, code, message) { super(message); this.status = status; this.code = code; }
   }
 
-  // Every call checks that the answer really came from the Setbook API. On static hosting (GitHub Pages)
-  // or file://, there is none, and the app stays in signed-out, local-only mode.
-  async function api(a, { body, query } = {}, retried = false) {
-    const qs = new URLSearchParams({ a, ...(query || {}) });
-    const opt = { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } };
-    if (body !== undefined) {
-      opt.method = 'POST';
-      opt.headers['Content-Type'] = 'application/json';
-      opt.headers['X-CSRF-Token'] = acct.csrf;
-      opt.body = JSON.stringify(body);
-    }
+  // ---- Supabase transport: auth tokens and database functions over plain fetch ----
+  function getTok() { try { return JSON.parse(localStorage.getItem(AUTH)) || null; } catch (e) { return null; } }
+  function setTok(d) {
+    if (!d) { localStorage.removeItem(AUTH); return; }
+    localStorage.setItem(AUTH, JSON.stringify({
+      access: d.access_token, refresh: d.refresh_token,
+      exp: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600),
+      id: d.user && d.user.id, email: d.user && d.user.email,
+    }));
+  }
+
+  const AUTH_ERRORS = {
+    invalid_credentials: 'That email and password don\'t match.',
+    user_already_exists: 'There is already an account with that email. Sign in instead.',
+    email_exists: 'There is already an account with that email. Sign in instead.',
+    weak_password: 'Choose a longer password: at least 8 characters.',
+    email_address_invalid: 'That email address doesn\'t look right.',
+    validation_failed: 'Check the email address and password.',
+    email_not_confirmed: 'Confirm your email address first, using the link we sent you.',
+    over_request_rate_limit: 'Too many attempts. Wait a minute and try again.',
+    over_email_send_rate_limit: 'Too many sign-ups right now. Try again in an hour.',
+    signup_disabled: 'New accounts are switched off for now.',
+    unexpected_failure: 'The account could not be created. Check the username and try again.',
+  };
+
+  async function sbFetch(path, { method = 'GET', body, auth = true, prefer } = {}) {
+    const headers = { apikey: SB_KEY, Accept: 'application/json' };
+    const tok = auth ? getTok() : null;
+    if (tok) headers.Authorization = `Bearer ${tok.access}`;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (prefer) headers.Prefer = prefer;
     let res;
-    try { res = await fetch(`${API}?${qs}`, opt); } catch (e) { throw new ApiError(0, 'network', 'No connection.'); }
+    try {
+      res = await fetch(SB_URL + path, { method, headers, cache: 'no-store', body: body === undefined ? undefined : JSON.stringify(body) });
+    } catch (e) { throw new ApiError(0, 'network', 'No connection.'); }
+    const text = await res.text();
     let data = null;
-    if ((res.headers.get('content-type') || '').includes('application/json')) {
-      try { data = await res.json(); } catch (e) { data = null; }
+    if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
+    if (res.ok) return data;
+    const d = data || {};
+    const code = d.error_code || d.code || '';
+    if (AUTH_ERRORS[code]) throw new ApiError(res.status, code, AUTH_ERRORS[code]);
+    if (res.status === 401 || code === '42501' || /^PGRST30/.test(code)) throw new ApiError(res.status, 'auth', 'Sign in again to sync.');
+    if (res.status >= 500 || res.status === 0) throw new ApiError(res.status, 'server', 'The server had a problem. Try again in a moment.');
+    throw new ApiError(res.status, code || 'error', d.message || d.msg || d.error_description || 'Something went wrong.');
+  }
+
+  // Access tokens last an hour; refresh one shortly before it runs out. Shared by all callers and tabs.
+  let refreshing = null;
+  async function freshToken() {
+    const tok = getTok();
+    if (!tok || !tok.refresh) return false;
+    if (tok.exp - 60 > Date.now() / 1000) return true;
+    if (!refreshing) {
+      refreshing = sbFetch('/auth/v1/token?grant_type=refresh_token', { method: 'POST', auth: false, body: { refresh_token: tok.refresh } })
+        .then((d) => { setTok(d); return true; })
+        .catch((e) => {
+          if (e.code === 'network' || e.code === 'server') throw e;
+          const now = getTok();
+          if (now && now.access !== tok.access) return true; // another tab refreshed first
+          setTok(null);
+          return false;
+        })
+        .finally(() => { refreshing = null; });
     }
-    if (!data || data.app !== 'setbook') throw new ApiError(res.status, 'no_api', 'There is no Setbook server here.');
-    if (data.csrf) acct.csrf = data.csrf;
-    if (data.ok) return data;
-    if (data.error === 'csrf' && body !== undefined && !retried) {
-      // Token went stale (server restarted or session expired): fetch a fresh one and try once more.
-      const me = await api('me');
-      if (acct.user && !me.user) { signedOut(); throw new ApiError(401, 'auth', 'You were signed out.'); }
-      return api(a, { body, query }, true);
+    return refreshing;
+  }
+
+  const rpc = (fn, args) => sbFetch(`/rest/v1/rpc/${fn}`, { method: 'POST', body: args || {} });
+  async function fetchMe() {
+    const u = await rpc('me');
+    if (!u) return null;
+    u.email = (getTok() || {}).email || '';
+    return u;
+  }
+
+  // The app talks in actions (me, sync, feed...). Each maps to a sign-in call or a database function.
+  async function api(a, { body, query } = {}) {
+    const b = body || {}, q = query || {};
+    if (a === 'login' || a === 'register') {
+      if (a === 'register') {
+        const free = await sbFetch('/rest/v1/rpc/username_available', { method: 'POST', auth: false, body: { uname: b.username } });
+        if (free === false) throw new ApiError(409, 'taken', 'That username is taken. Try another.');
+      }
+      const d = a === 'register'
+        ? await sbFetch('/auth/v1/signup', { method: 'POST', auth: false, body: { email: b.email, password: b.password, data: { username: b.username, display_name: b.displayName, unit: b.unit } } })
+        : await sbFetch('/auth/v1/token?grant_type=password', { method: 'POST', auth: false, body: { email: b.email, password: b.password } });
+      if (!d || !d.access_token) throw new ApiError(200, 'confirm', 'Check your email and open the link to confirm your address, then sign in.');
+      setTok(d);
+      const user = await fetchMe();
+      if (!user) { setTok(null); throw new ApiError(500, 'server', 'Your account is missing its profile. Try again in a moment.'); }
+      return { user, created: a === 'register' };
     }
-    if (data.error === 'auth' && acct.user) signedOut();
-    throw new ApiError(res.status, data.error, data.message || 'Something went wrong.');
+    if (a === 'logout') {
+      try { if (getTok()) await sbFetch('/auth/v1/logout?scope=local', { method: 'POST', body: {} }); } finally { setTok(null); }
+      return {};
+    }
+    if (!(await freshToken())) {
+      if (a === 'me') return { user: null };
+      if (acct.user) signedOut();
+      throw new ApiError(401, 'auth', 'Sign in again to sync.');
+    }
+    try {
+      switch (a) {
+        case 'me': return { user: await fetchMe() };
+        case 'sync': return await rpc('sync', { since: b.since || 0, ops: b.ops || [] });
+        case 'feed': return await rpc('feed', { page: q.before || '' });
+        case 'people': return await rpc('people', { q: q.q || '' });
+        case 'follow': case 'unfollow': return await rpc('set_follow', { username: b.username, follow: a === 'follow' });
+        case 'gyms': return await rpc('gyms_list', { q: q.q || '' });
+        case 'gym_create': return { user: await rpc('gym_create', { name: b.name, city: b.city || '' }).then(fetchMe) };
+        case 'gym_join': return { user: await rpc('gym_join', { gym: b.id }).then(fetchMe) };
+        case 'gym_leave': return { user: await rpc('gym_leave').then(fetchMe) };
+        case 'leaderboard': return await rpc('leaderboard', { scope: q.scope, board: q.board, metric: q.metric, win: q.window });
+        case 'profile': {
+          const patch = {};
+          if ('share' in b) patch.share = !!b.share;
+          if ('displayName' in b) patch.display_name = String(b.displayName).trim().replace(/\s+/g, ' ').slice(0, 60) || acct.user.username;
+          await sbFetch(`/rest/v1/profiles?id=eq.${encodeURIComponent(getTok().id)}`, { method: 'PATCH', body: patch, prefer: 'return=minimal' });
+          return { user: await fetchMe() };
+        }
+        default: throw new ApiError(400, 'error', 'Unknown action.');
+      }
+    } catch (e) {
+      if (e.code === 'auth' && acct.user) signedOut();
+      throw e;
+    }
   }
 
   function setUser(user) {
@@ -1375,7 +1477,6 @@
     }
     btn.disabled = true;
     try {
-      if (!acct.csrf) await api('me');
       const res = await api(authMode === 'register' ? 'register' : 'login', { body });
       setUser(res.user);
       authDlg.close();
@@ -1959,27 +2060,20 @@
   renderAccount();
   route();
 
-  // Find out whether a Setbook server is here and who is signed in. Without one, nothing below changes the app.
+  // Find out who is signed in. Offline, the remembered account keeps working locally and syncs later.
   (async function initAccount() {
-    if (location.protocol === 'file:') return;
     const remembered = acct.user;
     try {
       const me = await api('me');
-      acct.api = true;
       if (me.user) setUser(me.user);
       else if (remembered) { setUser(null); toast('You were signed out. Sign in again to sync.'); }
     } catch (e) {
-      if ((e.code === 'no_api' || e.code === 'network') && !remembered) acct.api = false;
-      else {
-        // Server unreachable (offline) or not set up: keep the signed-in log working locally.
-        acct.api = true;
-        if (e.code === 'network') acct.offline = true;
-        else acct.error = e.message;
-      }
+      if (e.code === 'network') acct.offline = true;
+      else if (e.code !== 'auth') acct.error = e.message;
     }
     renderAccount();
-    if (acct.api) route();
-    if (acct.user && acct.api) sync();
+    route();
+    if (acct.user) sync();
   })();
 
   window.addEventListener('online', () => scheduleSync(200));

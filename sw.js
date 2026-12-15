@@ -1,7 +1,7 @@
 // Setbook service worker: lets the installed app open with no signal.
 // Same-origin files are fetched from the network first so updates show up at once, and fall back to the
-// cached copy when the network is down or too slow. The API is never cached: sync has its own offline outbox.
-const CACHE = 'setbook-v2';
+// cached copy when the network is down or too slow. Supabase calls are never cached: sync has its own offline outbox.
+const CACHE = 'setbook-v3';
 const SHELL = [
   './',
   'index.html',
@@ -38,7 +38,6 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
 
   if (url.origin === self.location.origin) {
-    if (url.pathname.includes('/api/')) return;
     event.respondWith(networkFirst(req, req.mode === 'navigate'));
   } else if (FONT_HOSTS.includes(url.hostname)) {
     event.respondWith(cacheFirst(req));
