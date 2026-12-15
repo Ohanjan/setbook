@@ -85,9 +85,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
   border-bottom: 1px solid var(--line);
 }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-stretch: 75%; font-size: 21px; text-decoration: none; letter-spacing: -0.02em; }
-.brand svg { width: 24px; height: 16px; stroke: none; }
-.brand .b-bar { fill: var(--ink); }
-.brand .b-plate { fill: var(--p-red); }
+.brand svg { width: 30px; height: 30px; stroke-linecap: round; stroke-linejoin: round; }
 .nav { display: flex; gap: 2px; height: 100%; }
 .nav a {
   display: flex; align-items: center; padding: 0 10px;
