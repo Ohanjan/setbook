@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS users (
   share         TINYINT(1)   NOT NULL DEFAULT 1,
   gym_id        INT UNSIGNED NULL,
   rev           BIGINT UNSIGNED NOT NULL DEFAULT 0,  -- per-user change counter, the sync cursor
+  plan          TEXT         NULL,                   -- JSON training plan: {days: [{id, name, items: [{ex, name, sets}]}]}
+  plan_mt       BIGINT       NOT NULL DEFAULT 0,
+  plan_rev      BIGINT UNSIGNED NOT NULL DEFAULT 0,
   created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_users_email (email),

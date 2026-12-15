@@ -39,6 +39,7 @@ function h_sync(): array
                 case 'c': $applied += apply_custom($uid, id_in($op['id'] ?? null, 'Exercise id', '/^u-[A-Za-z0-9_-]{1,38}$/'), $d, $mt); break;
                 case 'p': $applied += apply_pref($uid, id_in($op['id'] ?? null, 'Exercise id', EX_ID_RE), $d, $mt); break;
                 case 'u': $applied += apply_unit($uid, $d, $mt); break;
+                case 'plan': $applied += apply_plan($uid, $d, $mt); break;
                 default: fail(422, 'invalid', "Change $i has an unknown type.");
             }
         }
@@ -68,8 +69,10 @@ function h_sync(): array
             ? ['id' => $r['ex'], 'deleted' => true]
             : ['id' => $r['ex'], 'lo' => (int)$r['lo'], 'hi' => (int)$r['hi'], 'inc' => (float)$r['inc'], 'incUnit' => $r['inc_unit']];
     }
-    $unit = q('SELECT unit FROM users WHERE id = ?', [$uid])->fetchColumn();
-    return ['rev' => $rev, 'applied' => $applied, 'unit' => $unit, 'sessions' => $sessions, 'custom' => $custom, 'prefs' => $prefs];
+    $u = q('SELECT unit, plan, plan_rev FROM users WHERE id = ?', [$uid])->fetch();
+    $out = ['rev' => $rev, 'applied' => $applied, 'unit' => $u['unit'], 'sessions' => $sessions, 'custom' => $custom, 'prefs' => $prefs];
+    if ((int)$u['plan_rev'] > $since) $out['plan'] = $u['plan'] === null ? null : json_decode($u['plan'], true);
+    return $out;
 }
 
 /** Last write wins: returns the stored mt if the row exists, false if not. Locks the row. */
@@ -175,4 +178,37 @@ function apply_unit(int $uid, $d, int $mt): int
     if ($d !== 'kg' && $d !== 'lb') fail(422, 'invalid', 'Unit should be kg or lb.');
     $st = q('UPDATE users SET unit = ?, unit_mt = ? WHERE id = ? AND unit_mt <= ?', [$d, $mt, $uid, $mt]);
     return $st->rowCount() > 0 ? 1 : 0;
+}
+
+/** The training plan: up to 7 days of up to 20 exercises, each with weekly working sets for that day. */
+function apply_plan(int $uid, $d, int $mt): int
+{
+    $old = (int)q('SELECT plan_mt FROM users WHERE id = ? FOR UPDATE', [$uid])->fetchColumn();
+    if ($old > $mt) return 0;
+    $plan = null;
+    if ($d !== null) {
+        if (!is_array($d) || !is_array($d['days'] ?? null) || count($d['days']) > 7) fail(422, 'invalid', 'A plan can have up to 7 days.');
+        $days = [];
+        foreach (array_values($d['days']) as $day) {
+            if (!is_array($day) || !is_array($day['items'] ?? null) || count($day['items']) > 20) fail(422, 'invalid', 'A plan day can have up to 20 exercises.');
+            $items = [];
+            foreach (array_values($day['items']) as $it) {
+                if (!is_array($it)) fail(422, 'invalid', 'A plan exercise is not valid.');
+                $items[] = [
+                    'ex'   => id_in($it['ex'] ?? null, 'Exercise id', EX_ID_RE),
+                    'name' => str_in($it, 'name', 0, 120, 'Exercise name'),
+                    'sets' => int_in($it['sets'] ?? null, 1, 10, 'Sets'),
+                ];
+            }
+            $days[] = [
+                'id'    => id_in($day['id'] ?? null, 'Day id'),
+                'name'  => str_in($day, 'name', 1, 30, 'Day name'),
+                'items' => $items,
+            ];
+        }
+        $plan = json_encode(['days' => $days], JSON_UNESCAPED_UNICODE);
+    }
+    $rev = bump_rev($uid);
+    q('UPDATE users SET plan = ?, plan_mt = ?, plan_rev = ? WHERE id = ?', [$plan, $mt, $rev, $uid]);
+    return 1;
 }

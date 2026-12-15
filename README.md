@@ -10,13 +10,13 @@ A training log that runs in the browser. Pick an exercise, log your sets, and it
 python -m http.server 5178 --directory gym-log
 ```
 
-Data is kept in `localStorage` under `setbook.v1`. When no Setbook API answers, the app hides sign-in and the Community tab and works exactly as before.
+Data is kept in `localStorage` under `setbook.v1`. When no Setbook API answers, the log, plan and guide work as usual; the Sign in button explains that accounts need the server, and the Community tab says the same.
 
 **With accounts and the community features** (PHP 8.0+ and MySQL 5.7+ / MariaDB 10.4+):
 
 1. Create a database and a user, for example in phpMyAdmin or with
    `CREATE DATABASE setbook CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
-2. Run `api/schema.sql` in that database.
+2. Run `api/schema.sql` in that database. If you created the database from an earlier version, also run the files in `api/migrations/` in order.
 3. Copy `api/config.example.php` to `api/config.php` and fill in the DSN, user and password. `config.php` is gitignored.
 4. Serve the `gym-log` folder with PHP. Locally (XAMPP installs PHP at `C:\xampp\php\php.exe`):
 
@@ -36,6 +36,12 @@ Serve over HTTPS in production so the session cookie gets the `Secure` flag.
 - `tools/wger_raw.json`: the raw wger dump the library is built from
 - `api/`: the PHP JSON API (`index.php?a=<action>`), `schema.sql`, and `config.example.php`
 
+## Plan and guide
+
+- **Plan** lays out a training week: start from a template (full body 3 days, upper/lower 4 days, push/pull/legs 6 days) or an empty day, then add exercises from the library and set the number of sets.
+- The guide counts weekly sets per muscle (a secondary muscle counts as half a set) against a usual range for each, and suggests what to add where a muscle is short, what to drop where it is well over, muscles trained on only one day, push/pull and quad/hamstring balance, near-duplicate exercises on one day, and days over about 28 sets. Each suggestion can be added to a day in one click.
+- With a plan, the Exercises page opens on today's day with the target for each exercise. The plan syncs with the account.
+
 ## Accounts and sync
 
 - Signed in, each account has its own copy of the log in `localStorage` (`setbook.v1.u<id>`), so the app keeps working offline. Changes go into an outbox and are sent to `api/index.php?a=sync`, which also returns everything changed since the last sync (a per-user revision counter). The newest change to an item wins.
@@ -46,7 +52,8 @@ Serve over HTTPS in production so the session cookie gets the `Secure` flag.
 
 - **Feed**: your sessions, those of people you follow, and of members of your gym, newest first. A session is marked PR when its estimated 1RM beats that person's earlier best on the same exercise.
 - **People**: search by username or name, follow and unfollow.
-- **Gym**: join or add a gym, then see a leaderboard per exercise by best estimated 1RM (Epley), over 90 days or all time.
+- **Leaderboards**: everyone, or only your gym. Rank by the squat + bench + deadlift total, by one exercise, or by training days; by estimated 1RM (Epley) or heaviest set, over 90 days or all time. People with sharing off are not listed.
+- **Gym**: join or add a gym and see its leaderboard.
 
 ## Security
 

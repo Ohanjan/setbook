@@ -184,35 +184,67 @@ function h_gym_leave(): array
     return ['user' => user_out($me)];
 }
 
-/** Best estimated 1RM per member for one exercise. Members who don't share are left out (except you). */
+const BIG3 = ['c-barbell-back-squat', 'c-barbell-bench-press', 'c-conventional-deadlift'];
+
+/**
+ * Leaderboards. scope: 'all' (everyone who shares) or 'gym' (your gym).
+ * board: an exercise id, 'big3' (squat + bench + deadlift) or 'sessions' (most sessions logged).
+ * metric (exercises and big3): 'e1rm' (best estimated 1-rep max) or 'top' (heaviest weight lifted).
+ * People who keep their training private are never listed, except to themselves.
+ */
 function h_leaderboard(): array
 {
     require_get();
     $me = require_user();
-    $gym = my_gym($me);
-    if ($gym === null) return ['gym' => null, 'exercises' => [], 'rows' => []];
+    $scope = ($_GET['scope'] ?? 'all') === 'gym' ? 'gym' : 'all';
+    $metric = ($_GET['metric'] ?? 'e1rm') === 'top' ? 'top' : 'e1rm';
     $days = ($_GET['window'] ?? '90') === 'all' ? 36500 : 90;
     $from = date('Y-m-d', time() - $days * 86400);
+    $gym = my_gym($me);
+    if ($scope === 'gym' && $gym === null) return ['scope' => 'gym', 'board' => '', 'exercises' => [], 'rows' => [], 'noGym' => true];
+
+    // Who is on the board: a SQL fragment over alias u, plus its parameters (built here, never from input).
+    $who = $scope === 'gym' ? 'u.gym_id = ? AND (u.share = 1 OR u.id = ?)' : '(u.share = 1 OR u.id = ?)';
+    $whoP = $scope === 'gym' ? [$gym, $me] : [$me];
+    $col = $metric === 'top' ? 'top_kg' : 'best_e1rm';
 
     $exercises = array_map(function ($r) {
         return ['id' => $r['ex'], 'name' => $r['name'], 'lifters' => (int)$r['lifters']];
     }, q("SELECT s.ex, MAX(s.ex_name) AS name, COUNT(DISTINCT s.user_id) AS lifters, COUNT(*) AS n
           FROM sessions s JOIN users u ON u.id = s.user_id
-          WHERE u.gym_id = ? AND (u.share = 1 OR u.id = ?) AND s.deleted = 0 AND s.top_kg > 0 AND s.date >= ? AND s.ex NOT LIKE 'u-%'
-          GROUP BY s.ex ORDER BY lifters DESC, n DESC LIMIT 60", [$gym, $me, $from])->fetchAll());
+          WHERE $who AND s.deleted = 0 AND s.top_kg > 0 AND s.date >= ? AND s.ex NOT LIKE 'u-%'
+          GROUP BY s.ex ORDER BY lifters DESC, n DESC LIMIT 60", array_merge($whoP, [$from]))->fetchAll());
 
-    $ex = (string)($_GET['ex'] ?? '');
-    if ($ex === '' && $exercises) $ex = $exercises[0]['id'];
-    $rows = [];
-    if ($ex !== '') {
-        id_in($ex, 'Exercise', EX_ID_RE);
-        $rows = array_map(function ($r) use ($me) {
-            return ['username' => $r['username'], 'displayName' => $r['display_name'], 'isMe' => (int)$r['id'] === $me,
-                    'best' => (float)$r['best'], 'sessions' => (int)$r['n']];
-        }, q('SELECT u.id, u.username, u.display_name, MAX(s.best_e1rm) AS best, COUNT(*) AS n
-              FROM sessions s JOIN users u ON u.id = s.user_id
-              WHERE u.gym_id = ? AND (u.share = 1 OR u.id = ?) AND s.ex = ? AND s.deleted = 0 AND s.top_kg > 0 AND s.date >= ?
-              GROUP BY u.id, u.username, u.display_name ORDER BY best DESC LIMIT 50', [$gym, $me, $ex, $from])->fetchAll());
+    $board = (string)($_GET['board'] ?? '');
+    if ($board === '') $board = 'big3';
+    $person = function ($r) use ($me) {
+        return ['username' => $r['username'], 'displayName' => $r['display_name'], 'gym' => $r['gym_name'],
+                'isMe' => (int)$r['id'] === $me, 'value' => (float)$r['value'], 'sessions' => (int)$r['n']];
+    };
+
+    if ($board === 'sessions') {
+        $rows = q("SELECT u.id, u.username, u.display_name, g.name AS gym_name, COUNT(DISTINCT s.date) AS value, COUNT(*) AS n
+                   FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN gyms g ON g.id = u.gym_id
+                   WHERE $who AND s.deleted = 0 AND s.date >= ?
+                   GROUP BY u.id, u.username, u.display_name, g.name ORDER BY value DESC, n DESC LIMIT 50",
+            array_merge($whoP, [$from]))->fetchAll();
+    } elseif ($board === 'big3') {
+        // Best of each of the three lifts, summed. Only people who have logged all three are ranked.
+        $rows = q("SELECT u.id, u.username, u.display_name, g.name AS gym_name, SUM(b.best) AS value, SUM(b.n) AS n
+                   FROM (SELECT s.user_id, s.ex, MAX(s.$col) AS best, COUNT(*) AS n FROM sessions s
+                         WHERE s.ex IN (?, ?, ?) AND s.deleted = 0 AND s.top_kg > 0 AND s.date >= ?
+                         GROUP BY s.user_id, s.ex) b
+                   JOIN users u ON u.id = b.user_id LEFT JOIN gyms g ON g.id = u.gym_id
+                   WHERE $who
+                   GROUP BY u.id, u.username, u.display_name, g.name HAVING COUNT(*) = 3
+                   ORDER BY value DESC LIMIT 50", array_merge(BIG3, [$from], $whoP))->fetchAll();
+    } else {
+        id_in($board, 'Exercise', EX_ID_RE);
+        $rows = q("SELECT u.id, u.username, u.display_name, g.name AS gym_name, MAX(s.$col) AS value, COUNT(*) AS n
+                   FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN gyms g ON g.id = u.gym_id
+                   WHERE $who AND s.ex = ? AND s.deleted = 0 AND s.top_kg > 0 AND s.date >= ?
+                   GROUP BY u.id, u.username, u.display_name, g.name ORDER BY value DESC LIMIT 50",
+            array_merge($whoP, [$board, $from]))->fetchAll();
     }
-    return ['ex' => $ex, 'exercises' => $exercises, 'rows' => $rows];
+    return ['scope' => $scope, 'board' => $board, 'metric' => $metric, 'exercises' => $exercises, 'rows' => array_map($person, $rows)];
 }
