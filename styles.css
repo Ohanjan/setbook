@@ -355,6 +355,22 @@ textarea:focus { outline: none; border-color: var(--ink); }
 .inline-form .field input { width: 100%; }
 .form-error { color: var(--bad); font-size: 14px; }
 .form-error:empty, .form-note:empty { display: none; }
+.rate-field { gap: 8px; }
+.rate-help { font-weight: 400; font-size: 13px; color: var(--muted); margin: 0; }
+.rate-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.rate-label { color: var(--ink); font-size: 14px; font-weight: 650; display: grid; gap: 1px; }
+.rate-label small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.rate-seg { display: flex; gap: 3px; }
+.rate-seg label { position: relative; width: 30px; height: 26px; border-radius: 3px; background: var(--line); cursor: pointer; }
+.rate-seg label:hover { background: var(--line-strong); }
+.rate-seg label.on { background: var(--accent); }
+.rate-seg input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.rate-seg label:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.rate-say { grid-column: 1 / -1; font-size: 12px; font-weight: 400; color: var(--muted); }
+.rate-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; }
+.rate-total { margin: 0; font-size: 14px; color: var(--ink); font-weight: 400; }
+.rating-src { margin-top: 10px; }
+#custom-dlg form { max-height: calc(100dvh - 40px); overflow-y: auto; }
 .form-note { font-size: 13px; color: var(--ink-2); padding: 9px 11px; background: var(--bg); border-radius: var(--r-sm); }
 .opt { color: var(--muted); font-size: 12px; margin-left: 4px; }
 

@@ -74,7 +74,7 @@
     scheduleSync();
   }
   const sessionOut = (s) => ({ ex: s.ex, exName: s.exName || '', date: s.date, sets: s.sets, rir: s.rir ?? null, note: s.note || '', t: s.t || Date.now() });
-  const customOut = (c) => ({ name: c.name, group: c.group, equip: c.equip, kind: c.kind });
+  const customOut = (c) => (c.rate ? { name: c.name, group: c.group, equip: c.equip, kind: c.kind, rate: c.rate } : { name: c.name, group: c.group, equip: c.equip, kind: c.kind });
   const toU = (kg) => (db.unit === 'kg' ? kg : kg * LB);
   const fromU = (v) => (db.unit === 'kg' ? v : v / LB);
   // Display rounding: kg to 0.01, lb to the nearest 0.5 (so 60 kg shows as 132.5 lb, not 132.28)
@@ -474,6 +474,7 @@
         ${ex.orphan ? '' : (() => { const r = rateExercise(ex); return `<div class="ex-rating">
           <p class="ex-rating-head">${ratingMeter(ex)}<strong>${ratingWord(r.score)} for muscle growth</strong><span class="muted">${r.score.toFixed(1)} of 5</span></p>
           ${ratingBars(ex)}
+          ${ex.src === 'custom' ? `<p class="muted small rating-src">${r.own ? 'Your rating.' : 'Setbook’s guess from the name and equipment.'} <button type="button" class="link small" data-act="custom-edit" data-id="${esc(ex.id)}">${r.own ? 'Change it' : 'Rate it yourself'}</button></p>` : ''}
         </div>`; })()}
       </header>
 
@@ -684,16 +685,21 @@
     let fatigue = ex.kind === 'i' ? 5 : ex.kind === 'b' ? 4 : 3;
     if (HEAVY.test(n)) fatigue = 2;
     if (ex.kind === 'c' && /machine|smith|cable|leg press|hack squat/.test(n + ' ' + ex.equip.toLowerCase())) fatigue = 4;
-    const parts = [
-      { key: 'stretch', label: 'Stretch', v: clamp(stretch), say: ['', 'Works only a short range', 'Mostly short range', 'Moderate stretch', 'Good stretch', 'Loads the muscle when lengthened'] },
-      { key: 'stability', label: 'Stability', v: clamp(stability), say: ['', 'Balance limits how hard you can push', 'Balance limits how hard you can push', 'Some balance needed', 'Stable, easy to push hard', 'Very stable, safe to take close to failure'] },
-      { key: 'progression', label: 'Progression', v: clamp(progression), say: ['', 'Hard to add load', 'Load goes up in big jumps', 'Load goes up in medium jumps', 'Easy to add load', 'Easy to add load in small steps'] },
-      { key: 'fatigue', label: 'Low fatigue', v: clamp(fatigue), say: ['', 'Very tiring for the whole body', 'Tiring for the whole body', 'Moderate recovery cost', 'Easy to recover from', 'Easy to recover from'] },
-    ];
-    // Stretch matters most for growth in current research, so it counts double
-    const score = (parts[0].v * 2 + parts[1].v + parts[2].v + parts[3].v) / 5;
-    return { score: Math.round(score * 10) / 10, parts };
+    const guess = { stretch, stability, progression, fatigue };
+    const own = validRate(ex.rate) ? ex.rate : null;
+    const parts = RATE_PARTS.map((p) => ({ ...p, v: own ? own[p.key] : clamp(guess[p.key]) }));
+    return { score: rateScore(parts), parts, own: !!own };
   }
+  // The four things a rating is made of. Custom exercises are rated by their owner on these same scales.
+  const RATE_PARTS = [
+    { key: 'stretch', label: 'Stretch', ask: 'Does it load the muscle while it is long?', say: ['', 'Works only a short range', 'Mostly short range', 'Moderate stretch', 'Good stretch', 'Loads the muscle when lengthened'] },
+    { key: 'stability', label: 'Stability', ask: 'Can you push hard without balance getting in the way?', say: ['', 'Balance limits how hard you can push', 'Balance limits how hard you can push', 'Some balance needed', 'Stable, easy to push hard', 'Very stable, safe to take close to failure'] },
+    { key: 'progression', label: 'Progression', ask: 'How easy is it to add weight over time?', say: ['', 'Hard to add load', 'Load goes up in big jumps', 'Load goes up in medium jumps', 'Easy to add load', 'Easy to add load in small steps'] },
+    { key: 'fatigue', label: 'Low fatigue', ask: 'How easy is it to recover from?', say: ['', 'Very tiring for the whole body', 'Tiring for the whole body', 'Moderate recovery cost', 'Easy to recover from', 'Easy to recover from'] },
+  ];
+  const validRate = (r) => !!r && typeof r === 'object' && RATE_PARTS.every((p) => [1, 2, 3, 4, 5].includes(r[p.key]));
+  // Stretch matters most for growth in current research, so it counts double
+  const rateScore = (parts) => Math.round(((parts[0].v * 2 + parts[1].v + parts[2].v + parts[3].v) / 5) * 10) / 10;
   const ratingWord = (s) => (s >= 4.2 ? 'Excellent' : s >= 3.6 ? 'Very good' : s >= 3 ? 'Good' : s >= 2.4 ? 'Fair' : 'Limited');
   function ratingMeter(ex) {
     const r = rateExercise(ex);
@@ -1266,7 +1272,7 @@
       if (pending.has('c:' + r.id)) continue;
       const old = cus.get(r.id);
       if (r.deleted) { if (old) { cus.delete(r.id); changed = true; } continue; }
-      const c = { id: r.id, name: r.name, group: r.group, sec: '', equip: r.equip, kind: r.kind };
+      const c = { id: r.id, name: r.name, group: r.group, sec: '', equip: r.equip, kind: r.kind, ...(r.rate ? { rate: r.rate } : {}) };
       if (!old || JSON.stringify(customOut(old)) !== JSON.stringify(customOut(c))) { cus.set(r.id, c); changed = true; }
     }
     db.custom = [...cus.values()];
@@ -1756,32 +1762,91 @@
 
   // ---------- custom exercise dialog ----------
   const dlg = $('#custom-dlg');
-  function openCustom(name = '') {
+  let editingId = null; // set while the dialog edits an existing exercise
+  $('#rate-inputs').innerHTML = RATE_PARTS.map((p) => `<div class="rate-row" role="radiogroup" aria-labelledby="rl-${p.key}" data-part="${p.key}">
+      <span class="rate-label" id="rl-${p.key}">${p.label}<small>${p.ask}</small></span>
+      <span class="rate-seg">${[1, 2, 3, 4, 5].map((n) => `<label><input type="radio" name="r-${p.key}" value="${n}"><span class="sr">${n} of 5</span></label>`).join('')}</span>
+      <span class="rate-say" id="rs-${p.key}">Not rated yet</span>
+    </div>`).join('');
+  function readRate(f) {
+    const r = {};
+    for (const p of RATE_PARTS) { const v = +(f[`r-${p.key}`].value || 0); if (v) r[p.key] = v; }
+    return r;
+  }
+  function paintRate() {
     const f = $('#custom-form');
+    const r = readRate(f);
+    for (const p of RATE_PARTS) {
+      const v = r[p.key] || 0;
+      document.querySelectorAll(`.rate-row[data-part="${p.key}"] label`).forEach((l, i) => l.classList.toggle('on', i < v));
+      $(`#rs-${p.key}`).textContent = v ? p.say[v] : 'Not rated yet';
+    }
+    const done = validRate(r);
+    $('#rate-total').innerHTML = done
+      ? (() => { const s = rateScore(RATE_PARTS.map((p) => ({ v: r[p.key] }))); return `<strong>${ratingWord(s)} for muscle growth</strong> <span class="muted">${s.toFixed(1)} of 5</span>`; })()
+      : `<span class="muted">${Object.keys(r).length} of 4 filled in</span>`;
+    if (done) $('#custom-error').textContent = '';
+  }
+  function setRate(f, r) {
+    for (const p of RATE_PARTS) {
+      const want = r && r[p.key] ? String(r[p.key]) : '';
+      for (const el of f[`r-${p.key}`]) el.checked = el.value === want;
+    }
+    paintRate();
+  }
+  function openCustom(name = '', id = null) {
+    const f = $('#custom-form');
+    const c = id ? db.custom.find((x) => x.id === id) : null;
+    editingId = c ? c.id : null;
     f.reset();
-    f.name.value = name;
-    f.group.innerHTML = GROUPS.map((g) => `<option${(ui.group || 'Chest') === g ? ' selected' : ''}>${g}</option>`).join('');
-    f.equip.innerHTML = EQUIP.map((g) => `<option${(ui.equip || 'Barbell') === g ? ' selected' : ''}>${g}</option>`).join('');
+    f.name.value = c ? c.name : name;
+    const group = c ? c.group : ui.group || 'Chest';
+    const equip = c ? c.equip : ui.equip || 'Barbell';
+    f.group.innerHTML = GROUPS.map((g) => `<option${group === g ? ' selected' : ''}>${g}</option>`).join('');
+    f.equip.innerHTML = EQUIP.map((g) => `<option${equip === g ? ' selected' : ''}>${g}</option>`).join('');
+    if (c) f.kind.value = c.kind;
+    $('#custom-title').textContent = c ? 'Edit exercise' : 'New exercise';
+    $('#custom-submit').textContent = c ? 'Save changes' : 'Add exercise';
+    $('#custom-error').textContent = '';
+    setRate(f, c && validRate(c.rate) ? c.rate : null);
     dlg.showModal();
     f.name.focus();
   }
+  $('#rate-inputs').addEventListener('change', paintRate);
+  $('#rate-guess').addEventListener('click', () => {
+    const f = $('#custom-form');
+    const g = rateExercise({ name: f.name.value || '', equip: f.equip.value, kind: f.kind.value });
+    setRate(f, Object.fromEntries(g.parts.map((p) => [p.key, p.v])));
+  });
   $('#custom-cancel').addEventListener('click', () => dlg.close());
   $('#custom-form').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const f = ev.target;
     const name = f.name.value.trim().replace(/\s+/g, ' ');
     if (!name) return;
-    const dup = EX.find((e) => !e.orphan && norm(e.name) === norm(name));
+    const dup = EX.find((e) => !e.orphan && e.id !== editingId && norm(e.name) === norm(name));
     if (dup) { dlg.close(); toast(`“${dup.name}” is already in the library.`); location.hash = '#/ex/' + encodeURIComponent(dup.id); return; }
-    const c = { id: 'u-' + uid(), name, group: f.group.value, sec: '', equip: f.equip.value, kind: f.kind.value };
-    db.custom.push(c);
+    const rate = readRate(f);
+    if (!validRate(rate)) {
+      $('#custom-error').textContent = 'Fill in all four bars so you can see how good the exercise is. Not sure? Use Setbook’s guess and adjust it.';
+      const miss = RATE_PARTS.find((p) => !rate[p.key]);
+      f[`r-${miss.key}`][0].focus();
+      return;
+    }
+    const fields = { name, group: f.group.value, equip: f.equip.value, kind: f.kind.value, rate };
+    let c = editingId && db.custom.find((x) => x.id === editingId);
+    if (c) Object.assign(c, fields);
+    else { c = { id: 'u-' + uid(), sec: '', ...fields }; db.custom.push(c); }
     queue('c', c.id, customOut(c));
     save();
     buildIndex();
     dlg.close();
+    const wasEdit = !!editingId;
+    editingId = null;
     ui.q = ''; $('#q').value = '';
-    location.hash = '#/ex/' + encodeURIComponent(c.id);
-    toast('Exercise added.');
+    if (location.hash === '#/ex/' + encodeURIComponent(c.id)) route();
+    else location.hash = '#/ex/' + encodeURIComponent(c.id);
+    toast(wasEdit ? 'Exercise saved.' : 'Exercise added.');
   });
 
   // ---------- events ----------
@@ -1857,6 +1922,7 @@
       loadBoard(comm.tab === 'gym' ? 'gym' : comm.board.scope, ++comm.token);
     } else if (act === 'board-scope') { comm.board.scope = a.dataset.v; renderBoards(); }
     else if (act === 'custom') openCustom(a.dataset.name || '');
+    else if (act === 'custom-edit') openCustom('', a.dataset.id);
     else if (act === 'add-set' && d) {
       const last = d.sets[d.sets.length - 1];
       d.sets.push({ w: last ? last.w : '', r: '', target: last ? last.target : null });

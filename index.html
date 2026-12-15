@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap">
   <!-- ?v= forces browsers to fetch new copies after an update. Change it whenever styles.css, app.js or data/ change. -->
-  <link rel="stylesheet" href="styles.css?v=2026-12-15f">
+  <link rel="stylesheet" href="styles.css?v=2026-12-15g">
 </head>
 <body>
   <header class="topbar">
@@ -64,7 +64,7 @@
 
   <dialog id="custom-dlg">
     <form method="dialog" id="custom-form">
-      <h2>New exercise</h2>
+      <h2 id="custom-title">New exercise</h2>
       <label class="field">Name
         <input name="name" required maxlength="80" autocomplete="off">
       </label>
@@ -78,9 +78,19 @@
         <label class="radio"><input type="radio" name="kind" value="i"> Isolation <span>10–15 reps</span></label>
         <label class="radio"><input type="radio" name="kind" value="b"> Bodyweight <span>8–15 reps</span></label>
       </fieldset>
+      <fieldset class="field rate-field">
+        <legend>How good is it for muscle growth?</legend>
+        <p class="rate-help">Tap each bar to fill it in, 1 to 5. Your answers make the rating you'll see in the library and your plan.</p>
+        <div id="rate-inputs"></div>
+        <div class="rate-foot">
+          <p class="rate-total" id="rate-total"></p>
+          <button type="button" class="link small" id="rate-guess">Fill in Setbook's guess</button>
+        </div>
+      </fieldset>
+      <p class="form-error" id="custom-error" role="alert"></p>
       <div class="dlg-actions">
         <button type="button" class="btn" value="cancel" id="custom-cancel">Cancel</button>
-        <button type="submit" class="btn primary" value="ok">Add exercise</button>
+        <button type="submit" class="btn primary" value="ok" id="custom-submit">Add exercise</button>
       </div>
     </form>
   </dialog>
@@ -114,8 +124,8 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="data/curated.js?v=2026-12-15f"></script>
-  <script src="data/library.js?v=2026-12-15f"></script>
-  <script src="app.js?v=2026-12-15f"></script>
+  <script src="data/curated.js?v=2026-12-15g"></script>
+  <script src="data/library.js?v=2026-12-15g"></script>
+  <script src="app.js?v=2026-12-15g"></script>
 </body>
 </html>
