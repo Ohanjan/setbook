@@ -35,6 +35,7 @@
   // Signed out, data lives under KEY. Signed in, each account has its own copy under KEY + '.u<id>',
   // which also holds the outbox of changes waiting to reach the server.
   const WHO = 'setbook.who';
+  const TERMS_VERSION = '2026-12-16'; // privacy.html and terms.html; sent at sign-up and stored as the consent record
   // Accounts live on Supabase. The publishable key is meant to be public: the database's row-level security
   // decides what each signed-in user can read and change (see supabase/schema.sql).
   const SB_URL = 'https://atqevtcnlqlmzwsjirqo.supabase.co';
@@ -540,6 +541,8 @@
         <li>Then add one weight step and start again from the bottom.</li>
         <li>Miss the bottom of the range two sessions in a row and it drops the weight about 10%.</li>
       </ol>
+      <p class="muted small start-legal">Suggestions are estimates, not medical advice. Train within your limits.</p>
+      <p class="legal-links"><a href="terms.html#health">Health and safety</a><a href="privacy.html">Privacy policy</a><a href="terms.html">Terms of use</a></p>
     </div>`;
   }
 
@@ -914,9 +917,9 @@
         <h2>Your data</h2>
         <p class="muted">${acct.user
           ? `Your log (${db.sessions.length} sessions) is kept on this browser, so it works offline, and synced to your account.`
-          : `Everything is saved in this browser only (${db.sessions.length} sessions, ${(bytes / 1024).toFixed(1)} KB). Clearing site data or switching devices loses it, so export a backup now and then.`}</p>
+          : `Everything is saved in this browser only (${db.sessions.length} sessions, ${(bytes / 1024).toFixed(1)} KB). Clearing site data or switching devices loses it, so download your data now and then.`} The file can be imported again here.</p>
         <div class="btn-row">
-          <button type="button" class="btn" data-act="export">Export backup</button>
+          <button type="button" class="btn" data-act="export">Download my data</button>
           <label class="btn">Import backup<input type="file" accept="application/json,.json" id="import-file" hidden></label>
         </div>
       </section>
@@ -934,8 +937,14 @@
       </section>
 
       <section class="setting about">
+        <h2>Health and legal</h2>
+        <p class="muted">Setbook’s targets, estimates, ratings and muscle maps are estimates, not medical advice. Train within your limits and see a doctor if something hurts.</p>
+        <p class="legal-links"><a href="terms.html#health">Health and safety</a><a href="privacy.html">Privacy policy</a><a href="terms.html">Terms of use</a><a href="terms.html#credits">Credits and licences</a></p>
+      </section>
+
+      <section class="setting about">
         <h2>About the exercise library</h2>
-        <p class="muted">${EX.filter((e) => e.src !== 'library' && e.src !== 'custom').length} exercises are hand-picked, including newer research-backed variations. The other ${EX.filter((e) => e.src === 'library').length} come from <a href="https://wger.de" target="_blank" rel="noopener">wger.de</a>, an open exercise database licensed <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC-BY-SA 4.0</a>.</p>
+        <p class="muted">${EX.filter((e) => e.src !== 'library' && e.src !== 'custom').length} exercises are hand-picked, including newer research-backed variations. The other ${EX.filter((e) => e.src === 'library').length} come from <a href="https://wger.de" target="_blank" rel="noopener">wger.de</a>, an open exercise database, under <a href="terms.html#credits">CC BY-SA licences</a>.</p>
       </section>
     </div>`;
   }
@@ -1636,7 +1645,7 @@
         if (free === false) throw new ApiError(409, 'taken', 'That username is taken. Try another.');
       }
       const d = a === 'register'
-        ? await sbFetch('/auth/v1/signup', { method: 'POST', auth: false, body: { email: b.email, password: b.password, data: { username: b.username, display_name: b.displayName, unit: b.unit } } })
+        ? await sbFetch('/auth/v1/signup', { method: 'POST', auth: false, body: { email: b.email, password: b.password, data: { username: b.username, display_name: b.displayName, unit: b.unit, terms: b.terms } } })
         : await sbFetch('/auth/v1/token?grant_type=password', { method: 'POST', auth: false, body: { email: b.email, password: b.password } });
       if (!d || !d.access_token) throw new ApiError(200, 'confirm', 'Check your email and open the link to confirm your address, then sign in.');
       setTok(d);
@@ -1663,6 +1672,7 @@
         case 'gyms': return await rpc('gyms_list', { q: q.q || '' });
         case 'gym_create': return { user: await rpc('gym_create', { name: b.name, city: b.city || '' }).then(fetchMe) };
         case 'gym_join': return { user: await rpc('gym_join', { gym: b.id }).then(fetchMe) };
+        case 'delete_account': return await rpc('delete_account');
         case 'gym_leave': return { user: await rpc('gym_leave').then(fetchMe) };
         case 'leaderboard': return await rpc('leaderboard', { scope: q.scope, board: q.board, metric: q.metric, win: q.window });
         case 'profile': {
@@ -1900,8 +1910,13 @@
         </div>
       </section>
       <section class="setting">
+        <h2>Delete account</h2>
+        <p class="muted">Erases your account, profile, sessions, notes, exercises, follows and gym membership from the server for good. Gyms you created stay, without your name. Download your data first if you want to keep it.</p>
+        <button type="button" class="btn danger" data-act="delete-account">Delete my account</button>
+      </section>
+      <section class="setting">
         <h2>Sharing</h2>
-        <p class="muted">When sharing is on, people who follow you and members of your gym see your sessions and appear with you on the gym leaderboard. Notes are always private.</p>
+        <p class="muted">When sharing is on, people who follow you and members of your gym see your sessions, and your best lifts can appear on leaderboards with your gym’s name. Everyone signed in can see your username and name. Notes are always private. <a href="privacy.html#visible">What others can see</a></p>
         <div class="seg seg-wide">
           <button type="button" data-act="share" data-v="1" aria-pressed="${!!u.share}">Share my training</button>
           <button type="button" data-act="share" data-v="0" aria-pressed="${!u.share}">Keep it private</button>
@@ -1967,6 +1982,8 @@
       body.unit = db.unit;
       if (!/^[a-z0-9_]{3,20}$/.test(body.username)) { err.textContent = 'Usernames use 3 to 20 lowercase letters, numbers or underscores.'; f.username.focus(); return; }
       if (body.password.length < 8) { err.textContent = 'Use at least 8 characters for the password.'; f.password.focus(); return; }
+      if (!f.consent.checked) { err.textContent = 'Tick the box to confirm your age and agree to the terms and privacy policy.'; f.consent.focus(); return; }
+      body.terms = TERMS_VERSION;
     }
     btn.disabled = true;
     try {
@@ -1982,6 +1999,27 @@
       btn.disabled = false;
     }
   });
+
+  // GDPR erasure: the server deletes the account and everything that belongs to it, then this browser forgets it too
+  async function deleteAccount() {
+    const u = acct.user;
+    if (!u) return;
+    const typed = prompt(`This permanently deletes @${u.username} and all of its data on every device. It can’t be undone.\n\nType your username to confirm:`);
+    if (typed === null) return;
+    if (typed.trim().replace(/^@/, '').toLowerCase() !== u.username) { toast('The username didn’t match, so nothing was deleted.'); return; }
+    try {
+      await api('delete_account', { body: {} });
+    } catch (e) {
+      toast(e.code === 'network' ? 'Can’t reach the server, so nothing was deleted. Try again when you’re online.' : `Couldn’t delete the account: ${e.message}`);
+      return;
+    }
+    localStorage.removeItem(storeKey());
+    try { await api('logout', { body: {} }); } catch (e) { /* the account is gone; the local sign-out below is what matters */ }
+    setUser(null);
+    toast('Your account and its data have been deleted.');
+    location.hash = '#/';
+    route();
+  }
 
   async function logout() {
     if (db.outbox.length) await sync();
@@ -2507,7 +2545,9 @@
       }
     } else if (act === 'export') {
       const { v, unit, sessions, custom, prefs, plan } = db;
-      const blob = new Blob([JSON.stringify({ v, unit, sessions, custom, prefs, plan: plan || null }, null, 2)], { type: 'application/json' });
+      const u = acct.user;
+      const account = u ? { username: u.username, name: u.displayName, email: u.email || '', sharing: !!u.share, gym: u.gym ? u.gym.name || u.gym : null } : undefined;
+      const blob = new Blob([JSON.stringify({ v, exported: new Date().toISOString(), account, unit, sessions, custom, prefs, plan: plan || null }, null, 2)], { type: 'application/json' });
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
       link.download = `setbook-backup-${today()}.json`;
@@ -2531,6 +2571,8 @@
       if (location.hash === '#/ex/' + encodeURIComponent(c.id)) location.hash = '#/';
       else route();
       toast(`Deleted “${c.name}”.`);
+    } else if (act === 'delete-account') {
+      deleteAccount();
     } else if (act === 'wipe') {
       if (!confirm(acct.user
         ? 'Delete all sessions, custom exercises and settings from your account, on every device? Export a backup first if you might want them back.'

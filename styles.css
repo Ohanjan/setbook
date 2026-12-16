@@ -1,3 +1,15 @@
+/* Archivo, hosted here (SIL Open Font License, see fonts/OFL.txt) so no visitor data goes to a font service */
+@font-face {
+  font-family: 'Archivo'; font-style: normal; font-weight: 400 800; font-stretch: 62% 125%; font-display: swap;
+  src: url(fonts/archivo-latin-ext.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Archivo'; font-style: normal; font-weight: 400 800; font-stretch: 62% 125%; font-display: swap;
+  src: url(fonts/archivo-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 /* Setbook. Concrete greys, competition-plate colours used only where they carry meaning,
    and one typeface (Archivo) whose narrow, heavy cut is used for weights the way numbers are stamped on plates. */
 :root {
@@ -812,3 +824,25 @@ dialog h2 { font-size: 24px; font-weight: 800; font-stretch: 78%; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Privacy policy and terms pages */
+.brand img { width: 30px; height: 30px; }
+.legal-page { max-width: 720px; }
+.legal-page h1 { font-size: 40px; line-height: 1.05; margin-bottom: 6px; }
+.legal-page h2 { font-size: 21px; font-stretch: 85%; font-weight: 750; margin: 32px 0 8px; scroll-margin-top: 80px; }
+.legal-page p, .legal-page li { line-height: 1.6; color: var(--ink-2); }
+.legal-page p + p { margin-top: 10px; }
+.legal-page ul { padding-left: 20px; display: grid; gap: 6px; margin: 8px 0; }
+.legal-page strong { color: var(--ink); }
+.legal-date { color: var(--muted); font-size: 14px; }
+.legal-lead { margin-top: 18px; font-size: 17px; color: var(--ink) !important; }
+.legal-callout { padding: 14px 18px; border: 1px solid var(--line-strong); border-left: 4px solid var(--p-red); border-radius: var(--r-sm); background: var(--surface); }
+.legal-table { overflow-x: auto; margin: 10px 0; }
+.legal-table table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 14px; }
+.legal-table th, .legal-table td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--line); line-height: 1.45; }
+.legal-table th { font-size: 13px; color: var(--muted); font-weight: 650; }
+.legal-foot { display: flex; gap: 18px; margin-top: 40px !important; padding-top: 16px; border-top: 1px solid var(--line); }
+.legal-links { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; }
+.legal-links a { color: var(--muted); }
+.consent { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.45; color: var(--ink-2); margin-top: 4px; }
+.consent input { width: 18px; height: 18px; margin-top: 1px; flex: none; accent-color: var(--accent); }
