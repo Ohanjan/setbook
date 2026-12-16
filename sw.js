@@ -1,7 +1,7 @@
 // Setbook service worker: lets the installed app open with no signal.
 // Same-origin files are fetched from the network first so updates show up at once, and fall back to the
 // cached copy when the network is down or too slow. Supabase calls are never cached: sync has its own offline outbox.
-const CACHE = 'setbook-v5';
+const CACHE = 'setbook-v6';
 const SHELL = [
   './',
   'index.html',
@@ -10,13 +10,16 @@ const SHELL = [
   'data/curated.js',
   'data/library.js',
   'data/anatomy.js',
+  'fonts/archivo-latin.woff2',
+  'fonts/archivo-latin-ext.woff2',
+  'privacy.html',
+  'terms.html',
   'manifest.webmanifest',
   'icons/mark.svg',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',
 ];
-const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 const SLOW_MS = 3000;
 
 self.addEventListener('install', (event) => {
@@ -39,18 +42,16 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  if (url.origin === self.location.origin) {
-    event.respondWith(networkFirst(req, req.mode === 'navigate'));
-  } else if (FONT_HOSTS.includes(url.hostname)) {
-    event.respondWith(cacheFirst(req));
-  }
+  if (url.origin === self.location.origin) event.respondWith(networkFirst(req));
 });
 
-async function networkFirst(req, isPage) {
+async function networkFirst(req) {
   const cache = await caches.open(CACHE);
   // One copy per file: app.js?v=a and app.js?v=b share the key app.js
   const url = new URL(req.url);
-  const key = isPage ? 'index.html' : url.origin + url.pathname;
+  // The app page is cached as index.html whatever its address; other pages (privacy, terms) under their own name
+  const isApp = req.mode === 'navigate' && /\/(index\.html)?$/.test(url.pathname);
+  const key = isApp ? 'index.html' : url.origin + url.pathname;
   // no-cache: always ask the server whether the file changed (a cheap 304 when it didn't)
   const fromNet = fetch(req, { cache: 'no-cache' }).then((res) => {
     if (res.ok) cache.put(key, res.clone());
@@ -65,13 +66,4 @@ async function networkFirst(req, isPage) {
   const cached = await cache.match(key);
   if (cached) return cached;
   return fromNet; // nothing cached yet: wait for the network after all
-}
-
-async function cacheFirst(req) {
-  const cache = await caches.open(CACHE);
-  const cached = await cache.match(req);
-  if (cached) return cached;
-  const res = await fetch(req);
-  if (res.ok || res.type === 'opaque') cache.put(req, res.clone());
-  return res;
 }

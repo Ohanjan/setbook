@@ -67,7 +67,10 @@ create table public.profiles (
   username     text not null unique check (username ~ '^[a-z0-9_]{3,20}$'),
   display_name text not null check (char_length(display_name) between 1 and 60),
   share        boolean not null default true,
-  created_at   timestamptz not null default now()
+  created_at   timestamptz not null default now(),
+  -- Consent record: which version of the terms and privacy policy was accepted, and when. Not editable by the user.
+  terms_version     text,
+  terms_accepted_at timestamptz
 );
 
 -- Private per-account settings and the sync counter. Owner only.
@@ -176,12 +179,18 @@ declare
   m jsonb := coalesce(new.raw_user_meta_data, '{}'::jsonb);
   uname text := lower(coalesce(m->>'username', ''));
   dname text := btrim(regexp_replace(coalesce(m->>'display_name', ''), '\s+', ' ', 'g'));
+  terms text := coalesce(m->>'terms', '');
 begin
   if uname !~ '^[a-z0-9_]{3,20}$' then
     raise exception 'Usernames use 3 to 20 lowercase letters, numbers or underscores.' using errcode = '22023';
   end if;
+  -- The sign-up form sends the version of the terms and privacy policy the person agreed to
+  if terms !~ '^\d{4}-\d{2}-\d{2}$' then
+    raise exception 'Agree to the terms of use and privacy policy to create an account.' using errcode = '22023';
+  end if;
   if dname = '' then dname := uname; end if;
-  insert into public.profiles (id, username, display_name) values (new.id, uname, left(dname, 60));
+  insert into public.profiles (id, username, display_name, terms_version, terms_accepted_at)
+    values (new.id, uname, left(dname, 60), terms, now());
   insert into public.settings (user_id, unit) values (new.id, case when m->>'unit' = 'lb' then 'lb' else 'kg' end);
   return new;
 end $$;
@@ -252,6 +261,23 @@ create trigger sessions_owner before insert or update on public.sessions for eac
 create trigger sessions_check before insert or update on public.sessions for each row execute function private.session_row();
 create trigger custom_owner before insert or update on public.custom_exercises for each row execute function private.owned_row();
 create trigger prefs_owner before insert or update on public.exercise_prefs for each row execute function private.owned_row();
+
+-- Deleting keeps only a marker so other devices learn about it; everything the person wrote is erased.
+create or replace function private.scrub_deleted() returns trigger
+language plpgsql security invoker set search_path = '' as $$
+begin
+  if new.deleted then
+    if tg_table_name = 'sessions' then
+      new.ex := 'deleted'; new.ex_name := ''; new.date := date '1970-01-01'; new.sets := '[]'::jsonb;
+      new.rir := null; new.t := 0; new.top_kg := 0; new.best_e1rm := 0;
+    elsif tg_table_name = 'custom_exercises' then
+      new.name := 'Deleted'; new.rate := null; new.sec := null; new.mm := null;
+    end if;
+  end if;
+  return new;
+end $$;
+create trigger sessions_scrub before insert or update on public.sessions for each row execute function private.scrub_deleted();
+create trigger custom_scrub before insert or update on public.custom_exercises for each row execute function private.scrub_deleted();
 
 create or replace function private.note_row() returns trigger
 language plpgsql security invoker set search_path = '' as $$
@@ -744,6 +770,23 @@ begin
 end $$;
 
 -- Is a username free? The sign-up form asks before creating the account. Answers only yes or no.
+-- Delete my account (GDPR erasure). Removing the auth user cascades to every table that belongs to it;
+-- gyms the person created stay, without an owner. SECURITY DEFINER because only the auth admin may delete users,
+-- so it lives in the private schema and can only ever delete the caller.
+create or replace function private.delete_account() returns void
+language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'Sign in first.' using errcode = '42501'; end if;
+  delete from auth.users where id = uid;
+end $$;
+create or replace function public.delete_account() returns jsonb
+language plpgsql security invoker set search_path = '' as $$
+begin
+  perform private.delete_account();
+  return jsonb_build_object('deleted', true);
+end $$;
+
 create or replace function public.username_available(uname text) returns boolean
 language sql stable security definer set search_path = '' as $$
   select coalesce(uname, '') ~ '^[a-z0-9_]{3,20}$' and not exists (select 1 from public.profiles p where p.username = uname)
@@ -753,8 +796,8 @@ $$;
 revoke execute on all functions in schema public from public, anon;
 grant execute on function public.me(), public.sync(bigint, jsonb), public.people(text), public.set_follow(text, boolean),
   public.feed(text), public.gyms_list(text), public.gym_create(text, text), public.gym_join(bigint), public.gym_leave(),
-  public.leaderboard(text, text, text, text) to authenticated;
+  public.leaderboard(text, text, text, text), public.delete_account() to authenticated;
 grant execute on function public.username_available(text) to anon, authenticated;
 revoke execute on all functions in schema private from public, anon;
 grant execute on function private.e1rm(numeric, integer), private.valid_id(text), private.valid_plan(jsonb), private.valid_rate(jsonb), private.bump_rev(uuid),
-  private.shares(uuid), private.like_escape(text), private.my_gym() to authenticated;
+  private.shares(uuid), private.like_escape(text), private.my_gym(), private.scrub_deleted(), private.delete_account() to authenticated;
