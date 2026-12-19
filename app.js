@@ -21,8 +21,10 @@
     const d = new Date(iso + 'T00:00:00');
     const opts = { weekday: 'short', day: 'numeric', month: 'short' };
     if (long || d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
-    return d.toLocaleDateString(undefined, opts);
+    return d.toLocaleDateString(LOC(), opts);
   };
+  // Dates follow the app's language (i18n/i18n.js); in English they keep the browser's own format
+  const LOC = () => (window.SETBOOK_I18N && window.SETBOOK_I18N.lang === 'cs' ? 'cs-CZ' : undefined);
   const e1rm = (w, r) => (r <= 0 ? 0 : r === 1 ? w : w * (1 + r / 30));
 
   const ICON = {
@@ -117,7 +119,11 @@
     for (const s of db.sessions) {
       if (!EX.some((e) => e.id === s.ex)) EX.push({ id: s.ex, name: s.exName || 'Removed exercise', group: 'Other', sec: '', equip: 'Other', kind: 'c', src: 'custom', cue: '', why: '', orphan: true });
     }
-    for (const e of EX) e.hay = `${e.name} ${e.group} ${e.sec} ${e.equip}`.toLowerCase();
+    for (const e of EX) {
+      e.hay = `${e.name} ${e.group} ${e.sec} ${e.equip}`.toLowerCase();
+      const cs = window.SETBOOK_I18N ? window.SETBOOK_I18N.hay(e) : '';
+      if (cs) e.hay += ' ' + cs; // Czech muscle and equipment names find the exercise too
+    }
     BY_ID = new Map(EX.map((e) => [e.id, e]));
   }
 
@@ -245,7 +251,7 @@
     el.className = 'pr-moment';
     el.innerHTML = `<div class="pr-card" role="presentation">
         <span class="pr-plate" aria-hidden="true"><b>PR</b></span>
-        <div><p class="pr-kicker">New personal record</p><p class="pr-what">${esc(what)}</p><p class="pr-from">${esc(name)}, ${esc(from)}</p></div>
+        <div><p class="pr-kicker">New personal record</p><p class="pr-what">${esc(what)}</p><p class="pr-from"><span translate="no">${esc(name)}</span>, ${esc(from)}</p></div>
       </div>`;
     el.addEventListener('click', () => el.remove());
     document.body.appendChild(el);
@@ -305,7 +311,7 @@
     }
     const cur = ui.exId === e.id && !inRecent ? ' aria-current="true"' : '';
     return `<a class="row" href="#/ex/${encodeURIComponent(e.id)}"${cur}>
-      <span class="row-main"><span class="row-name">${esc(e.name)}</span><span class="row-meta">${esc(e.group)}, ${esc(e.equip.toLowerCase())}</span></span>${right}</a>`;
+      <span class="row-main"><span class="row-name" translate="no">${esc(e.name)}</span><span class="row-meta">${esc(e.group)}, ${esc(e.equip.toLowerCase())}</span></span>${right}</a>`;
   }
 
   function renderList() {
@@ -320,12 +326,12 @@
         .filter((s) => !seen.has(s.ex) && seen.add(s.ex) && BY_ID.has(s.ex)).slice(0, 5);
       if (recent.length) {
         html += `<h3 class="list-label">Recent</h3>` + recent.map((s) => rowHtml(BY_ID.get(s.ex), true)).join('');
-        html += `<h3 class="list-label">All exercises <span>${items.length.toLocaleString()}</span></h3>`;
+        html += `<h3 class="list-label">All exercises <span>${items.length.toLocaleString(LOC())}</span></h3>`;
       } else {
-        html += `<h3 class="list-label">${items.length.toLocaleString()} exercises</h3>`;
+        html += `<h3 class="list-label">${items.length.toLocaleString(LOC())} exercises</h3>`;
       }
     } else {
-      html += `<h3 class="list-label">${items.length ? `${items.length.toLocaleString()} match${items.length === 1 ? '' : 'es'}` : 'No matches'}</h3>`;
+      html += `<h3 class="list-label">${items.length ? `${items.length.toLocaleString(LOC())} match${items.length === 1 ? '' : 'es'}` : 'No matches'}</h3>`;
     }
 
     html += items.slice(0, ui.limit).map((e) => rowHtml(e)).join('');
@@ -399,7 +405,7 @@
       <label class="sr" for="plan-add-ex">Add ${esc(ex.name)} to a plan day</label>
       <select class="mini-select" id="plan-add-ex" data-plan-add="${esc(ex.id)}">
         <option value="">${on.length ? 'Add to another day…' : 'Add to plan…'}</option>
-        ${days.filter((d) => !on.includes(d)).map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}
+        ${days.filter((d) => !on.includes(d)).map((d) => `<option value="${esc(d.id)}" translate="no">${esc(d.name)}</option>`).join('')}
         ${days.length < 7 ? '<option value="new">New day</option>' : ''}
       </select>
     </div>`;
@@ -431,7 +437,7 @@
       const iso = isoDay(d);
       const state = iso === todayIso ? (trained.has(iso) ? 'done today' : 'today') : iso > todayIso ? 'future' : trained.has(iso) ? 'done' : 'rest';
       return `<li class="wd wd-${state.replace(' ', '-')}" title="${fmtDate(iso)}: ${trained.has(iso) ? 'trained' : iso > todayIso ? 'coming up' : 'rest'}">
-          <span class="wd-name">${d.toLocaleDateString(undefined, { weekday: 'narrow' })}</span>
+          <span class="wd-name">${d.toLocaleDateString(LOC(), { weekday: 'narrow' })}</span>
           <span class="wd-plate" aria-hidden="true"></span>
           <span class="sr">${fmtDate(iso)}, ${trained.has(iso) ? 'trained' : iso > todayIso ? 'coming up' : 'rest day'}</span>
         </li>`;
@@ -457,7 +463,7 @@
         const target = sug ? (sug.w ? `${fmt(sug.w)} ${db.unit} × ${sug.reps[0]}` : `${sug.reps[0]} reps`) : 'First time';
         return `<li${doneToday ? ' class="done"' : ''}><a href="#/ex/${encodeURIComponent(ex.id)}">
           <span class="today-check" aria-hidden="true"></span>
-          <span class="today-name">${esc(ex.name)}</span>
+          <span class="today-name" translate="no">${esc(ex.name)}</span>
           <span class="today-sets">${it.sets} sets${doneToday ? ', logged today' : ''}</span>
           <span class="today-target${sug && !doneToday ? '' : ' quiet'}">${doneToday ? 'Done' : esc(target)}</span>
         </a></li>`;
@@ -467,15 +473,15 @@
           <div class="workout-head">
             <div>
               <p class="dash-kicker">${doneN === n && n ? 'Workout done' : 'Today’s workout'}</p>
-              <h2>${esc(day.name)}</h2>
+              <h2 translate="no">${esc(day.name)}</h2>
             </div>
             ${n ? `<p class="workout-count"><b>${doneN}</b> of ${n} done</p>` : ''}
           </div>
           ${n ? `<div class="workout-progress" aria-hidden="true"><span style="width:${(doneN / n) * 100}%"></span></div>` : ''}
-          ${days.length > 1 ? `<div class="seg day-pick" role="group" aria-label="Plan day">${days.map((d) => `<button type="button" data-act="home-day" data-day="${esc(d.id)}" aria-pressed="${d.id === day.id}">${esc(d.name)}</button>`).join('')}</div>` : ''}
+          ${days.length > 1 ? `<div class="seg day-pick" role="group" aria-label="Plan day">${days.map((d) => `<button type="button" data-act="home-day" data-day="${esc(d.id)}" aria-pressed="${d.id === day.id}" translate="no">${esc(d.name)}</button>`).join('')}</div>` : ''}
           ${n ? `<ul class="today">${rows}</ul>` : `<p class="muted">No exercises on this day yet. <a href="#/plan">Edit your plan</a>.</p>`}
           <div class="workout-foot">
-            ${firstOpen ? `<a class="btn primary" href="#/ex/${encodeURIComponent(firstOpen.id)}">${doneN ? 'Next' : 'Start with'}: ${esc(firstOpen.name)}</a>` : ''}
+            ${firstOpen ? `<a class="btn primary" href="#/ex/${encodeURIComponent(firstOpen.id)}">${doneN ? 'Next' : 'Start with'}: <span translate="no">${esc(firstOpen.name)}</span></a>` : ''}
             <a class="link small" href="#/plan">Edit plan</a>
           </div>
         </section>`;
@@ -499,7 +505,7 @@
           const val = w ? `${fmt(Math.round(toU(bestE1(s)) * 10) / 10)} ${db.unit}` : `${Math.max(...s.sets.map((x) => x.r))} reps`;
           return `<li><a href="#/ex/${encodeURIComponent(s.ex)}">
             <span class="pr-tag">PR</span>
-            <span class="pr-name">${esc(e ? e.name : s.exName)}<small>${w ? 'Estimated 1-rep max' : 'Most reps in a set'}, ${fmtDate(s.date)}</small></span>
+            <span class="pr-name"><span translate="no">${esc(e ? e.name : s.exName)}</span><small>${w ? 'Estimated 1-rep max' : 'Most reps in a set'}, ${fmtDate(s.date)}</small></span>
             <span class="pr-val">${val}</span>
           </a></li>`;
         }).join('')}</ul>
@@ -511,7 +517,7 @@
 
     $('#detail').innerHTML = `<div class="dash">
       <header class="dash-head">
-        <p class="dash-date">${new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+        <p class="dash-date">${new Date().toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
         <div class="dash-week">
           <ol class="week-strip" aria-label="This week">${week}</ol>
           <p class="streak"><b>${streak}</b> ${streak === 1 ? 'week' : 'weeks'} in a row</p>
@@ -526,7 +532,7 @@
         <h2 class="dash-h">Pick up where you left off</h2>
         <ul class="resume">${recent.map((s) => {
           const e = BY_ID.get(s.ex);
-          return `<li><a href="#/ex/${encodeURIComponent(e.id)}"><span>${esc(e.name)}</span><span class="muted">${setsSummary(s.sets)}, ${fmtDate(s.date)}</span></a></li>`;
+          return `<li><a href="#/ex/${encodeURIComponent(e.id)}"><span translate="no">${esc(e.name)}</span><span class="muted">${setsSummary(s.sets)}, ${fmtDate(s.date)}</span></a></li>`;
         }).join('')}</ul>
       </section>` : ''}
     </div>`;
@@ -587,7 +593,7 @@
       const bw = topWeight(s) === 0;
       return `<tr>
         <td class="h-date">${fmtDate(s.date)}${prSet.has(s.id) ? ' <span class="pr-tag">PR<span class="sr">, personal record</span></span>' : ''}</td>
-        <td class="h-sets">${setsSummary(s.sets)}${s.rir != null ? ` <span class="muted nowrap">${s.rir >= 3 ? '3+' : s.rir} in reserve</span>` : ''}${s.note ? `<div class="h-note">${esc(s.note)}</div>` : ''}</td>
+        <td class="h-sets">${setsSummary(s.sets)}${s.rir != null ? ` <span class="muted nowrap">${s.rir >= 3 ? '3+' : s.rir} in reserve</span>` : ''}${s.note ? `<div class="h-note" translate="no">${esc(s.note)}</div>` : ''}</td>
         <td class="h-e1">${bw ? s.sets.reduce((a, x) => a + x.r, 0) + ' reps' : fmt(Math.round(toU(bestE1(s)) * 10) / 10)}</td>
         <td><button type="button" class="icon-btn" data-act="del-session" data-id="${esc(s.id)}" aria-label="Delete session from ${fmtDate(s.date)}">${ICON.x}</button></td>
       </tr>`;
@@ -597,7 +603,7 @@
       <a class="back" href="#/">${ICON.back}Exercises</a>
       <header class="ex-head">
         <p class="eyebrow"><span class="pill">${esc(ex.group)}</span><span class="pill">${esc(ex.equip)}</span><span class="pill">${KIND[ex.kind] || 'Compound'}</span><span class="src src-${ex.src}">${srcNote}</span></p>
-        <h1>${esc(ex.name)}</h1>
+        <h1 translate="no">${esc(ex.name)}</h1>
         ${ex.src === 'custom' ? `<div class="own-ctl">
           <button type="button" class="btn small" data-act="custom-edit" data-id="${esc(ex.id)}">Edit exercise</button>
           <button type="button" class="btn small danger-quiet" data-act="del-custom" data-id="${esc(ex.id)}">Delete</button>
@@ -784,7 +790,7 @@
   // A competition plate with a number stamped on it
   const plateStamp = (n, label, color) => `<div class="stamp">
       <span class="stamp-plate plate-fill-${color}"><b>${n}</b></span>
-      <span class="stamp-label">${label}</span>
+      <span class="stamp-label" data-n="${n}">${label}</span>
     </div>`;
 
   // ---------- history page ----------
@@ -799,7 +805,7 @@
     for (let w = 0; w < WEEKS; w++) {
       const mon = addDays(start, w * 7);
       const month = mon.getMonth();
-      const head = month !== lastMonth ? mon.toLocaleDateString(undefined, { month: 'short' }) : '';
+      const head = month !== lastMonth ? mon.toLocaleDateString(LOC(), { month: 'short' }) : '';
       lastMonth = month;
       const cells = [];
       for (let d = 0; d < 7; d++) {
@@ -842,7 +848,7 @@
           ${weeks.map((w) => `<div class="wk${w.now ? ' wk-now' : ''}"><span class="wk-bar" style="height:${(w.sets / max) * 100}%">${w.sets ? `<b>${w.sets}</b>` : ''}</span></div>`).join('')}
           ${avg ? `<span class="weeks-avg" style="bottom:${(avg / max) * 100}%"></span>` : ''}
         </div>
-        <div class="weeks-labels">${weeks.map((w, i) => `<span${w.now ? ' class="now"' : ''}>${w.now ? 'Now' : i % 3 === 0 ? w.from.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : ''}</span>`).join('')}</div>
+        <div class="weeks-labels">${weeks.map((w, i) => `<span${w.now ? ' class="now"' : ''}>${w.now ? 'Now' : i % 3 === 0 ? w.from.toLocaleDateString(LOC(), { day: 'numeric', month: 'short' }) : ''}</span>`).join('')}</div>
       </div>
       ${avg ? `<p class="weeks-note"><span class="avg-key"></span>Average ${avg} sets a week before this one</p>` : ''}`;
   }
@@ -893,7 +899,7 @@
           const e = BY_ID.get(s.ex);
           const pr = prs.has(s.id);
           const prText = pr ? (topWeight(s) > 0 ? `Best estimated 1RM: ${fmt(Math.round(toU(bestE1(s)) * 10) / 10)} ${unit}` : `Most reps in a set: ${Math.max(...s.sets.map((x) => x.r))}`) : '';
-          return `<li><a href="#/ex/${encodeURIComponent(s.ex)}">${esc(e ? e.name : s.exName)}</a>${pr ? `<span class="pr-tag" title="${prText}">PR<span class="sr">, personal record. ${prText}</span></span>` : ''}<span class="day-sets">${setsSummary(s.sets)}</span></li>`;
+          return `<li><a href="#/ex/${encodeURIComponent(s.ex)}" translate="no">${esc(e ? e.name : s.exName)}</a>${pr ? `<span class="pr-tag" title="${prText}">PR<span class="sr">, personal record. ${prText}</span></span>` : ''}<span class="day-sets">${setsSummary(s.sets)}</span></li>`;
         }).join('')}</ul></section>`).join('')}
     </div>`;
   }
@@ -916,6 +922,14 @@
           <button type="button" data-unit="lb" aria-pressed="${db.unit === 'lb'}">Pounds</button>
         </div>
       </section>
+      <section class="setting">
+        <h2>Language</h2>
+        <p class="muted">Choose the language Setbook is shown in. Exercise names stay in English, as most gyms use them.</p>
+        <div class="seg seg-wide" translate="no">
+          <button type="button" data-lang="en" aria-pressed="${curLang() === 'en'}">English</button>
+          <button type="button" data-lang="cs" aria-pressed="${curLang() === 'cs'}">Čeština</button>
+        </div>
+      </section>
 
       <section class="setting">
         <h2>Your data</h2>
@@ -930,7 +944,7 @@
 
       <section class="setting">
         <h2>Your exercises</h2>
-        ${db.custom.length ? `<ul class="custom-list">${db.custom.map((c) => `<li><a href="#/ex/${encodeURIComponent(c.id)}">${esc(c.name)}</a><span class="muted">${esc(c.group)}, ${esc(c.equip.toLowerCase())}</span><button type="button" class="link" data-act="custom-edit" data-id="${esc(c.id)}">Edit</button><button type="button" class="link danger" data-act="del-custom" data-id="${esc(c.id)}">Delete</button></li>`).join('')}</ul>` : `<p class="muted">None yet.</p>`}
+        ${db.custom.length ? `<ul class="custom-list">${db.custom.map((c) => `<li><a href="#/ex/${encodeURIComponent(c.id)}" translate="no">${esc(c.name)}</a><span class="muted">${esc(c.group)}, ${esc(c.equip.toLowerCase())}</span><button type="button" class="link" data-act="custom-edit" data-id="${esc(c.id)}">Edit</button><button type="button" class="link danger" data-act="del-custom" data-id="${esc(c.id)}">Delete</button></li>`).join('')}</ul>` : `<p class="muted">None yet.</p>`}
         <button type="button" class="btn" data-act="custom">Add an exercise</button>
       </section>
 
@@ -1122,7 +1136,7 @@
   function bodyMapSvg(det, label) {
     return `<svg class="bodymap" viewBox="0 0 420 452" role="img" aria-label="${esc(label)}">
         ${figureG('front', det)}${figureG('back', det, 220)}
-        <text class="bm-cap" x="100" y="450" text-anchor="middle">Front</text><text class="bm-cap" x="320" y="450" text-anchor="middle">Back</text>
+        <text class="bm-cap" x="100" y="450" text-anchor="middle">Front</text><text class="bm-cap" x="320" y="450" text-anchor="middle" data-cs="Zezadu">Back</text>
       </svg>`;
   }
   // A close-up of the area the main muscles sit in, on whichever side shows more of them
@@ -1423,12 +1437,12 @@
 
   function issueHtml(is, days) {
     const sug = (is.suggest || []).map((id) => BY_ID.get(id)).filter(Boolean);
-    const dayOpts = days.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('');
+    const dayOpts = days.map((d) => `<option value="${esc(d.id)}" translate="no">${esc(d.name)}</option>`).join('');
     return `<li class="issue issue-${is.kind}">
       <h3>${esc(is.title)}</h3>
       <p>${esc(is.text)}</p>
       ${sug.length ? `<ul class="issue-sug">${sug.map((e) => `<li>
-          <a href="#/ex/${encodeURIComponent(e.id)}">${esc(e.name)}</a>
+          <a href="#/ex/${encodeURIComponent(e.id)}" translate="no">${esc(e.name)}</a>
           <span class="muted">${esc(e.equip.toLowerCase())}</span>
           <label class="sr" for="add-${esc(e.id)}">Add ${esc(e.name)} to</label>
           <select class="mini-select" id="add-${esc(e.id)}" data-plan-add="${esc(e.id)}"><option value="">Add to…</option>${dayOpts}</select>
@@ -1473,7 +1487,7 @@
             const ex = BY_ID.get(it.ex);
             return `<li>
               <div class="plan-ex">
-                <a href="#/ex/${encodeURIComponent(it.ex)}">${esc(ex ? ex.name : it.name)}</a>
+                <a href="#/ex/${encodeURIComponent(it.ex)}" translate="no">${esc(ex ? ex.name : it.name)}</a>
                 ${ex ? (() => { const p = prefs(ex); const r = rateExercise(ex); const key = `${d.id}:${i}`; const open = ratingOpen.has(key);
                   return `<span class="plan-meta">${esc(ex.group)}, ${p.lo}–${p.hi} reps
                     <button type="button" class="rate-btn" data-act="plan-rate" data-key="${esc(key)}" aria-expanded="${open}" aria-label="Rating ${r.score} of 5, show details">${ratingMeter(ex)}<span class="rate-n">${r.score.toFixed(1)}</span></button></span>`; })() : ''}
@@ -1489,7 +1503,7 @@
           }).join('')}</ol>` : `<p class="muted small">No exercises yet.</p>`}
           ${planUi.addDay === d.id ? `<div class="plan-add">
               <input id="plan-q" type="search" placeholder="Search exercises to add" autocomplete="off" value="${esc(planUi.q)}" aria-label="Search exercises to add to ${esc(d.name)}">
-              ${results.length ? `<ul class="plan-results">${results.map((e) => `<li><button type="button" data-act="plan-pick" data-day="${esc(d.id)}" data-ex="${esc(e.id)}">${esc(e.name)}<span class="muted">${esc(e.group)}, ${esc(e.equip.toLowerCase())}</span></button></li>`).join('')}</ul>` : ''}
+              ${results.length ? `<ul class="plan-results">${results.map((e) => `<li><button type="button" data-act="plan-pick" data-day="${esc(d.id)}" data-ex="${esc(e.id)}"><span translate="no">${esc(e.name)}</span><span class="muted">${esc(e.group)}, ${esc(e.equip.toLowerCase())}</span></button></li>`).join('')}</ul>` : ''}
               <button type="button" class="link small" data-act="plan-add-close">Done</button>
             </div>`
             : `<button type="button" class="add-set" data-act="plan-add-open" data-day="${esc(d.id)}">${ICON.plus}Add exercise</button>`}
@@ -1945,7 +1959,7 @@
     if (acct.offline) return n ? `Offline. ${n} change${n === 1 ? '' : 's'} will sync when you're back online.` : 'Offline. Your log still works and will sync when you reconnect.';
     if (acct.error) return `Sync problem: ${acct.error}`;
     if (n) return `${n} change${n === 1 ? '' : 's'} waiting to sync.`;
-    if (acct.lastSync) return `Everything is synced. Last checked ${new Date(acct.lastSync).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}.`;
+    if (acct.lastSync) return `Everything is synced. Last checked ${new Date(acct.lastSync).toLocaleTimeString(LOC(), { hour: 'numeric', minute: '2-digit' })}.`;
     return 'Everything is synced.';
   }
 
@@ -1992,7 +2006,7 @@
     const u = acct.user;
     return `<section class="setting">
         <h2>Account</h2>
-        <p class="muted">Signed in as <strong class="ink">@${esc(u.username)}</strong>${u.email ? ` (${esc(u.email)})` : ''}.</p>
+        <p class="muted">Signed in as <strong class="ink" translate="no">@${esc(u.username)}</strong>${u.email ? ` (${esc(u.email)})` : ''}.</p>
         <p class="sync-line" id="sync-status">${esc(syncText())}</p>
         <form class="inline-form" id="name-form">
           <label class="field">Name shown to others<input name="displayName" maxlength="60" value="${esc(u.displayName)}" autocomplete="name"></label>
@@ -2285,11 +2299,11 @@
   const comm = { tab: 'feed', feed: [], next: null, peopleQ: '', board: { scope: 'all', board: 'big3', metric: 'e1rm', window: '90' }, gymQ: '', token: 0 };
 
   function personName(p) {
-    return `<span class="who-name">${esc(p.displayName)}</span> <span class="muted">@${esc(p.username)}</span>`;
+    return `<span class="who-name" translate="no">${esc(p.displayName)}</span> <span class="muted" translate="no">@${esc(p.username)}</span>`;
   }
   function exLabel(id, name) {
     const e = BY_ID.get(id);
-    return e && !e.orphan ? `<a href="#/ex/${encodeURIComponent(id)}">${esc(e.name)}</a>` : `<span>${esc(name || 'Exercise')}</span>`;
+    return e && !e.orphan ? `<a href="#/ex/${encodeURIComponent(id)}" translate="no">${esc(e.name)}</a>` : name ? `<span translate="no">${esc(name)}</span>` : '<span>Exercise</span>';
   }
 
   function renderCommunity(tab) {
@@ -2375,7 +2389,7 @@
         ? (list.length ? `${list.length} found` : 'Nobody found')
         : `Following ${list.length}, ${res.followers} follower${res.followers === 1 ? '' : 's'}`;
       $('#people-list').innerHTML = `<h3 class="list-label flush">${label}</h3>` + (list.length ? `<ul class="people">${list.map((p) => `<li>
-          <div class="people-main">${personName(p)}<div class="people-meta">${p.gym ? esc(p.gym) : 'No gym'}${p.share ? '' : ', private'}</div></div>
+          <div class="people-main">${personName(p)}<div class="people-meta">${p.gym ? `<span translate="no">${esc(p.gym)}</span>` : 'No gym'}${p.share ? '' : ', private'}</div></div>
           ${p.isMe ? '<span class="muted small">You</span>' : `<button type="button" class="btn small${p.following ? '' : ' primary'}" data-act="${p.following ? 'unfollow' : 'follow'}" data-user="${esc(p.username)}">${p.following ? 'Following' : 'Follow'}</button>`}
         </li>`).join('')}</ul>` : (comm.peopleQ ? '' : `<p class="muted">Search for friends by their username to follow them.</p>`));
     } catch (e) { if (tok === comm.token) commError(e); }
@@ -2406,14 +2420,14 @@
             </form>`;
         }
         $('#gym-list').innerHTML = res.gyms.length
-          ? `<ul class="people">${res.gyms.map((g) => `<li><div class="people-main"><span class="who-name">${esc(g.name)}</span>
-              <div class="people-meta">${g.city ? esc(g.city) + ', ' : ''}${g.members} member${g.members === 1 ? '' : 's'}</div></div>
+          ? `<ul class="people">${res.gyms.map((g) => `<li><div class="people-main"><span class="who-name" translate="no">${esc(g.name)}</span>
+              <div class="people-meta">${g.city ? `<span translate="no">${esc(g.city)}</span>, ` : ''}${g.members} member${g.members === 1 ? '' : 's'}</div></div>
               <button type="button" class="btn small" data-act="gym-join" data-id="${g.id}">Join</button></li>`).join('')}</ul>`
           : `<p class="muted">${comm.gymQ ? 'No gyms match that search.' : 'No gyms yet. Add yours below.'}</p>`;
         return;
       }
       body.innerHTML = `<div class="gym-head">
-          <div><h2>${esc(gym.name)}</h2>${gym.city ? `<p class="muted">${esc(gym.city)}</p>` : ''}</div>
+          <div><h2 translate="no">${esc(gym.name)}</h2>${gym.city ? `<p class="muted" translate="no">${esc(gym.city)}</p>` : ''}</div>
           <button type="button" class="link small" data-act="gym-leave">Leave gym</button>
         </div><div id="board"></div>`;
       await loadBoard('gym', tok);
@@ -2424,7 +2438,7 @@
   function renderBoards() {
     $('#comm-body').innerHTML = `<div class="seg seg-scope" role="group" aria-label="Who to compare with">
         <button type="button" data-act="board-scope" data-v="all" aria-pressed="${comm.board.scope === 'all'}">Everyone</button>
-        <button type="button" data-act="board-scope" data-v="gym" aria-pressed="${comm.board.scope === 'gym'}">${acct.user.gym ? esc(acct.user.gym.name) : 'My gym'}</button>
+        <button type="button" data-act="board-scope" data-v="gym" aria-pressed="${comm.board.scope === 'gym'}">${acct.user.gym ? `<span translate="no">${esc(acct.user.gym.name)}</span>` : 'My gym'}</button>
       </div><div id="board"></div>`;
     loadBoard(comm.board.scope, ++comm.token);
   }
@@ -2457,13 +2471,13 @@
       : isSessions ? 'No sessions logged in this period yet.' : 'Nobody has logged this exercise in this period yet.';
     return `<div class="board-controls">
         <label class="sr" for="board-ex">Board</label>
-        <select id="board-ex">${opts.map(([id, n]) => `<option value="${esc(id)}"${id === res.board ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>
+        <select id="board-ex">${opts.map(([id, n]) => `<option value="${esc(id)}"${id === res.board ? ' selected' : ''}${id === 'big3' || id === 'sessions' ? '' : ' translate="no"'}>${esc(n)}</option>`).join('')}</select>
         ${isSessions ? '' : `<div class="seg" role="group" aria-label="Measure">${[['e1rm', 'Est. 1RM'], ['top', 'Heaviest set']].map(([k, l]) => `<button type="button" data-act="board-metric" data-v="${k}" aria-pressed="${b.metric === k}">${l}</button>`).join('')}</div>`}
         <div class="seg" role="group" aria-label="Period">${[['90', '90 days'], ['all', 'All time']].map(([k, l]) => `<button type="button" data-act="board-window" data-v="${k}" aria-pressed="${b.window === k}">${l}</button>`).join('')}</div>
       </div>
       ${res.rows.length ? `<ol class="board">${res.rows.map((r, i) => `<li class="${r.isMe ? 'me' : ''}${i < 3 ? ` podium podium-${i + 1}` : ''}">
           <span class="rank">${i + 1}</span>
-          <span class="board-who">${r.isMe ? '<span class="who-name">You</span>' : personName(r)}${scope === 'all' && r.gym ? `<span class="board-gym">${esc(r.gym)}</span>` : ''}</span>
+          <span class="board-who">${r.isMe ? '<span class="who-name">You</span>' : personName(r)}${scope === 'all' && r.gym ? `<span class="board-gym" translate="no">${esc(r.gym)}</span>` : ''}</span>
           <span class="board-val">${val(r)}</span>
         </li>`).join('')}</ol>
         <p class="muted small board-note">${label}${isSessions ? ' with at least one logged session' : ''}${b.metric === 'e1rm' && !isSessions ? ', estimated from each lifter\'s best set with the Epley formula' : ''}. People who keep their training private are not listed.</p>`
@@ -2528,7 +2542,23 @@
   }
 
   function syncUnitButtons() {
-    $$('.unit-switch button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.unit === db.unit));
+    $$('.unit-switch button[data-unit]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.unit === db.unit));
+  }
+
+  // ---------- language ----------
+  const curLang = () => (window.SETBOOK_I18N ? window.SETBOOK_I18N.lang : 'en');
+  function syncLangButtons() {
+    $$('[data-lang]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.lang === curLang()));
+  }
+  function setLang(lang) {
+    if (!window.SETBOOK_I18N || lang === curLang()) return;
+    window.SETBOOK_I18N.set(lang);
+    // Rebuild what was drawn with the old language: search words, filters, the account button and the page
+    buildIndex();
+    renderFilters();
+    renderAccount();
+    syncLangButtons();
+    route();
   }
 
   function setUnit(u) {
@@ -2700,6 +2730,8 @@
   document.addEventListener('click', (ev) => {
     const u = ev.target.closest('[data-unit]');
     if (u) { setUnit(u.dataset.unit); return; }
+    const lg = ev.target.closest('[data-lang]');
+    if (lg) { setLang(lg.dataset.lang); return; }
     const a = ev.target.closest('[data-act]');
     if (!a) return;
     const act = a.dataset.act;
@@ -2979,6 +3011,7 @@
   buildIndex();
   renderFilters();
   syncUnitButtons();
+  syncLangButtons();
   window.addEventListener('hashchange', route);
   $('#acct-btn').addEventListener('click', () => {
     if (acct.user) location.hash = '#/settings';

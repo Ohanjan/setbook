@@ -141,6 +141,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .unit-switch { display: flex; border: 1px solid var(--line-strong); border-radius: var(--r-sm); overflow: hidden; margin-left: -16px; }
 .unit-switch button { border: 0; background: none; padding: 5px 10px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .unit-switch button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.lang-switch { margin-left: 0; }
 
 /* ---------- train layout ---------- */
 .train { display: grid; grid-template-columns: minmax(300px, 380px) 1fr; }
@@ -778,10 +779,14 @@ dialog h2 { font-size: 32px; font-weight: 800; font-stretch: 64%; text-transform
   .brand { display: none; }
   .topbar { gap: 6px; padding: 0 8px; }
   .nav { flex: 1; min-width: 0; justify-content: space-between; }
-  .nav a { padding: 0 3px; font-size: 11px; letter-spacing: 0.03em; }
+  .nav a { padding: 0 2px; font-size: 11px; letter-spacing: 0.03em; }
   .acct-btn { width: 32px; padding: 0; justify-content: center; }
   .acct-label { display: none; }
   .unit-switch { display: none; }
+  /* One button on phones: the language you are not in, which switches to it */
+  .lang-switch { display: flex; margin-left: 0; flex: none; }
+  .lang-switch button { padding: 5px 7px; font-size: 11px; }
+  .lang-switch button[aria-pressed="true"] { display: none; }
   .board li { padding-right: 12px; }
   .board-val { font-size: 20px; }
   .vol-row { grid-template-columns: 78px 1fr 30px; }
