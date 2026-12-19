@@ -434,6 +434,8 @@ declare
   st public.settings%rowtype; res jsonb;
 begin
   if uid is null then raise exception 'Sign in first.' using errcode = '42501'; end if;
+  -- A session still owing its authenticator code must fail loudly, or plain UPDATEs below would match no rows and the device would drop its edits
+  if not private.mfa_ok() then raise exception 'Enter your authenticator code first.' using errcode = '42501'; end if;
   since := greatest(coalesce(since, 0), 0);
   if ops is null or jsonb_typeof(ops) <> 'array' or jsonb_array_length(ops) > 500 then
     raise exception 'Too many changes in one request.' using errcode = '22023';
