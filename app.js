@@ -1587,12 +1587,30 @@
     over_email_send_rate_limit: 'Too many sign-ups right now. Try again in an hour.',
     signup_disabled: 'New accounts are switched off for now.',
     unexpected_failure: 'The account could not be created. Check the username and try again.',
+    mfa_verification_failed: 'That code didn’t work. Type the newest code from the app; if it still fails, check your phone’s clock is set automatically.',
+    mfa_challenge_expired: 'That code timed out. Type the newest one from the app.',
+    mfa_factor_name_conflict: 'An earlier setup was left unfinished. Close this and try again.',
+    insufficient_aal: 'Sign out, sign back in with your authenticator code, then try again.',
   };
 
-  async function sbFetch(path, { method = 'GET', body, auth = true, prefer } = {}) {
+  // Two-step sign-in. Supabase marks a session that has passed the authenticator code as aal2 in its token.
+  function jwtClaims(t) {
+    try { return JSON.parse(atob(String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch (e) { return {}; }
+  }
+  const totpFactors = (user) => ((user && user.factors) || []).filter((f) => f.factor_type === 'totp');
+  const verifiedTotp = (user) => totpFactors(user).find((f) => f.status === 'verified');
+  // Password accepted but the code is still owed: these tokens stay in memory only, never in storage
+  let mfaPending = null;
+  async function passCode(factorId, code, token) {
+    const ch = await sbFetch(`/auth/v1/factors/${encodeURIComponent(factorId)}/challenge`, { method: 'POST', body: {}, token });
+    return sbFetch(`/auth/v1/factors/${encodeURIComponent(factorId)}/verify`, { method: 'POST', body: { challenge_id: ch.id, code }, token });
+  }
+
+  async function sbFetch(path, { method = 'GET', body, auth = true, prefer, token } = {}) {
     const headers = { apikey: SB_KEY, Accept: 'application/json' };
     const tok = auth ? getTok() : null;
-    if (tok) headers.Authorization = `Bearer ${tok.access}`;
+    if (token) headers.Authorization = `Bearer ${token}`;
+    else if (tok) headers.Authorization = `Bearer ${tok.access}`;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (prefer) headers.Prefer = prefer;
     let res;
@@ -1652,6 +1670,11 @@
         ? await sbFetch(withRedirect('/auth/v1/signup'), { method: 'POST', auth: false, body: { email: b.email, password: b.password, data: { username: b.username, display_name: b.displayName, unit: b.unit, terms: b.terms } } })
         : await sbFetch('/auth/v1/token?grant_type=password', { method: 'POST', auth: false, body: { email: b.email, password: b.password } });
       if (!d || !d.access_token) throw new ApiError(200, 'confirm', 'Check your email and open the link to confirm your address, then sign in.');
+      if (a === 'login' && jwtClaims(d.access_token).aal !== 'aal2') {
+        const who = d.user && Array.isArray(d.user.factors) ? d.user : await sbFetch('/auth/v1/user', { token: d.access_token });
+        const f = verifiedTotp(who);
+        if (f) { mfaPending = { tok: d, factorId: f.id }; throw new ApiError(200, 'mfa', 'Enter the code from your authenticator app.'); }
+      }
       setTok(d);
       const user = await fetchMe();
       if (!user) { setTok(null); throw new ApiError(500, 'server', 'Your account is missing its profile. Try again in a moment.'); }
@@ -1675,6 +1698,16 @@
       } catch (e) { setTok(null); throw e; }
       return {};
     }
+    if (a === 'mfa_verify') {
+      const p = mfaPending;
+      if (!p) throw new ApiError(400, 'mfa_gone', 'Start again: sign in with your email and password.');
+      const d = await passCode(p.factorId, b.code, p.tok.access_token);
+      mfaPending = null;
+      setTok(d);
+      const user = await fetchMe();
+      if (!user) { setTok(null); throw new ApiError(500, 'server', 'Your account is missing its profile. Try again in a moment.'); }
+      return { user };
+    }
     if (a === 'logout') {
       try { if (getTok()) await sbFetch('/auth/v1/logout?scope=local', { method: 'POST', body: {} }); } finally { setTok(null); }
       return {};
@@ -1686,7 +1719,25 @@
     }
     try {
       switch (a) {
-        case 'me': return { user: await fetchMe() };
+        case 'me': {
+          const user = await fetchMe();
+          if (!user) setTok(null); // e.g. a session that never passed the authenticator code
+          return { user };
+        }
+        case 'mfa_status': return { factor: verifiedTotp(await sbFetch('/auth/v1/user')) || null };
+        case 'mfa_enroll': {
+          // Clear any setup that was started and abandoned, then start a fresh one
+          for (const f of totpFactors(await sbFetch('/auth/v1/user'))) {
+            if (f.status !== 'verified') await sbFetch(`/auth/v1/factors/${encodeURIComponent(f.id)}`, { method: 'DELETE' });
+          }
+          return await sbFetch('/auth/v1/factors', { method: 'POST', body: { factor_type: 'totp', friendly_name: 'Setbook', issuer: 'Setbook' } });
+        }
+        case 'mfa_confirm': {
+          const d = await passCode(b.factorId, b.code, getTok().access);
+          setTok(d);
+          return {};
+        }
+        case 'mfa_remove': return await sbFetch(`/auth/v1/factors/${encodeURIComponent(b.factorId)}`, { method: 'DELETE' });
         case 'sync': return await rpc('sync', { since: b.since || 0, ops: b.ops || [] });
         case 'feed': return await rpc('feed', { page: q.before || '' });
         case 'people': return await rpc('people', { q: q.q || '' });
@@ -1714,6 +1765,7 @@
 
   function setUser(user) {
     const before = storeKey();
+    if ((user && user.id) !== (acct.user && acct.user.id)) acct.mfa = undefined;
     acct.user = user ? { id: user.id, username: user.username, displayName: user.displayName, email: user.email, share: user.share, gym: user.gym } : null;
     if (acct.user) localStorage.setItem(WHO, JSON.stringify(acct.user)); else localStorage.removeItem(WHO);
     if (storeKey() !== before) {
@@ -1904,6 +1956,26 @@
     if (b) b.classList.toggle('pending', !!(acct.user && (acct.offline || db.outbox.length)));
   }
 
+  function twoStepSection() {
+    if (acct.mfa === undefined) loadMfa();
+    const m = acct.mfa;
+    let body;
+    if (m === 'loading') body = '<p class="muted">Checking…</p>';
+    else if (m === 'error') body = '<p class="muted">Couldn’t check right now.</p><button type="button" class="btn" data-act="mfa-retry">Try again</button>';
+    else if (m) body = `<p class="muted"><span class="pill pill-on">On</span> Signing in asks for the 6-digit code from your authenticator app as well as your password.</p>
+        <p class="muted small">If you lose the app you won’t be able to sign in, so keep it backed up or synced.</p>
+        <button type="button" class="btn" data-act="mfa-off">Turn off two-step sign-in</button>`;
+    else body = `<p class="muted">Add a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, 2FAS…) to every sign-in, so someone who learns your password still can’t get in.</p>
+        <button type="button" class="btn primary" data-act="mfa-on">Turn on two-step sign-in</button>`;
+    return `<section class="setting" id="two-step"><h2>Two-step sign-in</h2>${body}</section>`;
+  }
+  async function loadMfa() {
+    acct.mfa = 'loading';
+    try { acct.mfa = (await api('mfa_status')).factor || false; }
+    catch (e) { acct.mfa = 'error'; }
+    if (location.hash === '#/settings') route();
+  }
+
   function accountSection() {
     if (!acct.api) return '';
     if (!acct.user) {
@@ -1931,6 +2003,7 @@
           <button type="button" class="btn" data-act="logout">Sign out</button>
         </div>
       </section>
+      ${twoStepSection()}
       <section class="setting">
         <h2>Delete account</h2>
         <p class="muted">Erases your account, profile, sessions, notes, exercises, follows and gym membership from the server for good. Gyms you created stay, without your name. Download your data first if you want to keep it.</p>
@@ -1951,6 +2024,7 @@
   let authMode = 'login';
   function openAuth(mode = 'login') {
     authMode = mode;
+    mfaPending = null;
     showAuthForm();
     const f = $('#auth-form');
     f.reset();
@@ -1999,7 +2073,40 @@
   function showAuthForm() {
     $('#auth-form').hidden = false;
     $('#auth-verify').hidden = true;
+    $('#auth-code').hidden = true;
   }
+  function showCodeStep() {
+    $('#auth-form').hidden = true;
+    $('#auth-code').hidden = false;
+    $('#auth-code').reset();
+    $('#code-error').textContent = '';
+    $('#auth-code').code.focus();
+  }
+  const cleanCode = (v) => String(v).replace(/\D/g, '').slice(0, 6);
+  $('#auth-code').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const f = ev.target, err = $('#code-error'), btn = $('#code-submit');
+    const code = cleanCode(f.code.value);
+    err.textContent = '';
+    if (code.length !== 6) { err.textContent = 'Type all 6 digits.'; f.code.focus(); return; }
+    btn.disabled = true;
+    try {
+      const res = await api('mfa_verify', { body: { code } });
+      setUser(res.user);
+      authDlg.close();
+      toast(`Signed in as @${res.user.username}.`);
+      route();
+      sync();
+    } catch (e) {
+      if (e.code === 'mfa_gone') { showAuthForm(); $('#auth-error').textContent = e.message; return; }
+      err.textContent = e.code === 'network' ? "Can't reach the server. Check your connection." : e.message;
+      f.code.select();
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('#code-cancel').addEventListener('click', () => { mfaPending = null; authDlg.close(); });
+  authDlg.addEventListener('close', () => { mfaPending = null; });
   function showVerify(email, { lead, note = '', canResendNow = false } = {}) {
     verifyEmail = email;
     $('#auth-form').hidden = true;
@@ -2069,6 +2176,7 @@
       sync();
     } catch (e) {
       if (e.code === 'confirm') { showVerify(body.email); return; }
+      if (e.code === 'mfa') { showCodeStep(); return; }
       if (e.code === 'email_not_confirmed') {
         showVerify(body.email, {
           lead: `<strong>${esc(body.email)}</strong> hasn’t been confirmed yet. Open the link in the email we sent when you signed up, or get a new one.`,
@@ -2081,6 +2189,66 @@
       btn.disabled = false;
     }
   });
+
+  // ---------- two-step set-up ----------
+  const mfaDlg = $('#mfa-dlg');
+  let mfaSetup = null;
+  async function startMfaSetup() {
+    let r;
+    try { r = await api('mfa_enroll', { body: {} }); }
+    catch (e) { toast(e.code === 'network' ? 'Can’t reach the server. Try again when you’re online.' : e.message); return; }
+    mfaSetup = { factorId: r.id, done: false };
+    const qr = String(r.totp.qr_code || '');
+    $('#mfa-qr').src = qr.startsWith('data:') ? qr : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qr);
+    $('#mfa-secret').textContent = String(r.totp.secret || '').replace(/(.{4})/g, '$1 ').trim();
+    $('#mfa-link').href = r.totp.uri;
+    $('#mfa-form').reset();
+    $('#mfa-error').textContent = '';
+    mfaDlg.showModal();
+    $('#mfa-form').code.focus();
+  }
+  $('#mfa-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const f = ev.target, err = $('#mfa-error'), btn = $('#mfa-submit');
+    const code = cleanCode(f.code.value);
+    err.textContent = '';
+    if (code.length !== 6) { err.textContent = 'Type the 6-digit code the app shows for Setbook.'; f.code.focus(); return; }
+    btn.disabled = true;
+    try {
+      await api('mfa_confirm', { body: { factorId: mfaSetup.factorId, code } });
+      mfaSetup.done = true;
+      acct.mfa = { id: mfaSetup.factorId };
+      mfaDlg.close();
+      toast('Two-step sign-in is on.');
+      route();
+    } catch (e) {
+      err.textContent = e.code === 'network' ? "Can't reach the server. Check your connection." : e.message;
+      f.code.select();
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  // An unfinished set-up is removed so it can't get in the way next time
+  function dropMfaSetup() {
+    if (mfaSetup && !mfaSetup.done) api('mfa_remove', { body: { factorId: mfaSetup.factorId } }).catch(() => {});
+    mfaSetup = null;
+  }
+  $('#mfa-cancel').addEventListener('click', () => { dropMfaSetup(); mfaDlg.close(); });
+  mfaDlg.addEventListener('cancel', dropMfaSetup); // Escape key
+  mfaDlg.addEventListener('close', dropMfaSetup);
+  async function turnOffMfa() {
+    const m = acct.mfa;
+    if (!m || !m.id) return;
+    if (!confirm('Turn off two-step sign-in? Your password alone will be enough to sign in again.')) return;
+    try {
+      await api('mfa_remove', { body: { factorId: m.id } });
+      acct.mfa = false;
+      toast('Two-step sign-in is off.');
+      route();
+    } catch (e) {
+      toast(e.code === 'network' ? 'Can’t reach the server. Try again when you’re online.' : e.message);
+    }
+  }
 
   // GDPR erasure: the server deletes the account and everything that belongs to it, then this browser forgets it too
   async function deleteAccount() {
@@ -2575,6 +2743,9 @@
     }
     else if (act === 'auth') openAuth(a.dataset.mode);
     else if (act === 'logout') logout();
+    else if (act === 'mfa-on') startMfaSetup();
+    else if (act === 'mfa-off') turnOffMfa();
+    else if (act === 'mfa-retry') { acct.mfa = undefined; route(); }
     else if (act === 'sync-now') { acct.error = ''; sync(); }
     else if (act === 'share') {
       const share = a.dataset.v === '1';

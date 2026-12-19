@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= forces browsers to fetch new copies after an update. Change it whenever styles.css, app.js or data/ change. -->
-  <link rel="stylesheet" href="styles.css?v=2026-12-19b">
+  <link rel="stylesheet" href="styles.css?v=2026-12-19c">
 </head>
 <body>
   <header class="topbar">
@@ -137,6 +137,18 @@
       </div>
       <p class="auth-switch" id="auth-switch"></p>
     </form>
+    <form id="auth-code" novalidate hidden>
+      <h2>Enter your code</h2>
+      <p class="muted">Open your authenticator app and type the 6-digit code it shows for Setbook.</p>
+      <label class="field">Code
+        <input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" spellcheck="false">
+      </label>
+      <p class="form-error" id="code-error" role="alert"></p>
+      <div class="dlg-actions">
+        <button type="button" class="btn" id="code-cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="code-submit">Verify</button>
+      </div>
+    </form>
     <div class="verify" id="auth-verify" hidden>
       <svg class="verify-mark" viewBox="0 0 48 48" aria-hidden="true"><rect x="5" y="10" width="38" height="28" rx="4"/><path d="M6 13l18 13 18-13"/></svg>
       <h2>Check your inbox</h2>
@@ -152,11 +164,33 @@
     </div>
   </dialog>
 
+  <dialog id="mfa-dlg" aria-labelledby="mfa-title">
+    <form id="mfa-form" novalidate>
+      <h2 id="mfa-title">Two-step sign-in</h2>
+      <ol class="mfa-steps">
+        <li>Install an authenticator app if you don’t have one: Google Authenticator, Microsoft Authenticator or 2FAS all work.</li>
+        <li>In the app, add an account and scan this code. On this phone? <a id="mfa-link" href="#">Open it in the app</a> instead.</li>
+        <li>Type the 6-digit code the app shows.</li>
+      </ol>
+      <div class="mfa-qr-wrap"><img id="mfa-qr" class="mfa-qr" alt="QR code to add Setbook to your authenticator app" width="176" height="176"></div>
+      <p class="small muted">Can’t scan it? Enter this key by hand: <code id="mfa-secret" class="mfa-secret"></code></p>
+      <label class="field">Code from the app
+        <input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" spellcheck="false">
+      </label>
+      <p class="form-note">This signs you out on your other devices. If you lose the authenticator app you won’t be able to sign in, so keep it backed up.</p>
+      <p class="form-error" id="mfa-error" role="alert"></p>
+      <div class="dlg-actions">
+        <button type="button" class="btn" id="mfa-cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="mfa-submit">Turn on</button>
+      </div>
+    </form>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="data/curated.js?v=2026-12-19b"></script>
-  <script src="data/library.js?v=2026-12-19b"></script>
-  <script src="data/anatomy.js?v=2026-12-19b"></script>
-  <script src="app.js?v=2026-12-19b"></script>
+  <script src="data/curated.js?v=2026-12-19c"></script>
+  <script src="data/library.js?v=2026-12-19c"></script>
+  <script src="data/anatomy.js?v=2026-12-19c"></script>
+  <script src="app.js?v=2026-12-19c"></script>
 </body>
 </html>
