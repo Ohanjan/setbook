@@ -1024,6 +1024,15 @@ dialog.food-dlg { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh
 .calc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
 .calc-wide { grid-column: 1 / -1; }
 .seg-wrap { flex-wrap: wrap; }
+/* Calculator choices fill the row and match the input height */
+.calc .seg { display: flex; width: 100%; }
+.calc .seg button { flex: 1 1 0; min-width: 0; height: 40px; padding: 0 8px; }
+.calc .seg-wrap { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 560px) {
+  .calc .seg-wrap { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .calc .seg-wrap button:nth-child(odd) { border-left: 0; }
+  .calc .seg-wrap button:nth-child(n+3) { border-top: 1px solid var(--line-strong); }
+}
 .ft-in { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .calc-res { padding: 20px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow); display: grid; gap: 12px; }
 .calc-kcal { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
