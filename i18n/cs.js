@@ -520,6 +520,8 @@ window.SETBOOK_CS = {
     '90 days': '90 dní',
     'All time': 'Celá doba',
     'Exercise': 'Cvik',
+    'Start with:': 'Začněte cvikem:',
+    'Next:': 'Další:',
     'Squat + bench + deadlift': 'Dřep + bench + mrtvý tah',
     'Total, est. 1RM': 'Celkem, odh. 1RM',
     // plan and exercise pages
@@ -547,7 +549,7 @@ window.SETBOOK_CS = {
     [/^(\d+) sets?, logged today$/, (m, h) => `${m[1]} ${h.p(m[1], 'série', 'série', 'sérií')}, zapsáno dnes`],
     [/^(\d+(?:\.\d+)?) reps?$/, (m) => `${m[1]} opakování`],
     [/^(\d+) sessions?$/, (m, h) => `${m[1]} ${h.p(m[1], 'trénink', 'tréninky', 'tréninků')}`],
-    [/^(\d+) in reserve$/, (m) => `${m[1]} v rezervě`],
+    [/^(\d+\+?) in reserve$/, (m) => `${m[1]} v rezervě`],
     [/^(\d+) personal records?$/, (m, h) => `${m[1]} ${h.p(m[1], 'osobní rekord', 'osobní rekordy', 'osobních rekordů')}`],
     [/^training days?$/, (m, h) => (h.prev != null ? h.p(h.prev, 'tréninkový den', 'tréninkové dny', 'tréninkových dní') : 'tréninkové dny')],
     [/^working sets?$/, (m, h) => (h.prev != null ? h.p(h.prev, 'pracovní série', 'pracovní série', 'pracovních sérií') : 'pracovní série')],
@@ -677,11 +679,15 @@ window.SETBOOK_CS = {
     [/^You joined (.+)\.$/, (m) => `Připojili jste se k posilovně ${m[1]}.`],
     [/^(\d+) found$/, (m, h) => `${h.p(m[1], 'Nalezen', 'Nalezeni', 'Nalezeno')} ${m[1]}`],
     [/^Following (\d+), (\d+) followers?$/, (m, h) => `Sledujete ${m[1]}, ${h.p(m[2], 'sleduje vás', 'sledují vás', 'sleduje vás')} ${m[2]}`],
-    [/^(?:(.+), )?(\d+) members?$/, (m, h) => `${m[1] ? m[1] + ', ' : ''}${m[2]} ${h.p(m[2], 'člen', 'členové', 'členů')}`],
-    [/^(.+), private$/, (m, h) => `${h.tr(m[1])}, soukromé`],
+    // ", 12 members" follows a city name, which is left as typed
+    [/^(,\s*)?(\d+) members?$/, (m, h) => `${m[1] || ''}${m[2]} ${h.p(m[2], 'člen', 'členové', 'členů')}`],
+    // ", private" follows a gym name, which is left as typed
+    [/^(No gym)?, private$/, (m) => `${m[1] ? 'Bez posilovny' : ''}, soukromé`],
     [/^Est\. 1RM (.+)$/, (m) => `Odh. 1RM ${m[1]}`],
     [/^\. Do (\d+)–(\d+) reps a set; once every set reaches (\d+), add weight\.$/, (m) => `. Dělejte ${m[1]}–${m[2]} opakování v sérii; jakmile každá série dosáhne ${m[3]}, přidejte váhu.`],
     [/^\(([\d.]+) of 5\)$/, (m) => `(${m[1]} z 5)`],
-    [/^, estimated from each lifter's best set with the Epley formula$/, () => ', odhadnuto z nejlepší série každého cvičence podle Epleyho vzorce'],
+    // the note under a leaderboard
+    [/^(Training days|Total, heaviest sets|Total, est\. 1RM|Heaviest set|Best est\. 1RM)( with at least one logged session)?(, estimated from each lifter's best set with the Epley formula)?\. People who keep their training private are not listed\.$/,
+      (m, h) => `${h.tr(m[1])}${m[2] ? ' s alespoň jedním zapsaným tréninkem' : ''}${m[3] ? ', odhadnuto z nejlepší série každého cvičence podle Epleyho vzorce' : ''}. Lidé, kteří mají trénink soukromý, se nezobrazují.`],
   ],
 };
