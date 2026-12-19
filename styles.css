@@ -972,9 +972,15 @@ dialog.food-dlg { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh
 .fd-search input, .fd-code input { flex: 1; min-width: 0; height: 42px; padding: 0 11px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--bg); font-size: 15px; }
 .fd-code input { height: 32px; font-size: 14px; }
 .fd-search input:focus, .fd-code input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+/* the general dialog form padding is for the sign-in dialog, not the forms inside this one */
+.fd form { padding: 0; }
+.fd-bc { display: grid; gap: 8px; }
 .fd-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.fd-tools .fd-code { flex: 1; min-width: 220px; }
-.fd-tools .btn svg { width: 16px; height: 16px; margin-right: 6px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.fd-tools .btn svg { width: 16px; height: 16px; margin-right: 6px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.fd-file { position: relative; cursor: pointer; }
+.fd-file input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.fd-file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 520px) { .fd-tools .btn { flex: 1 1 auto; justify-content: center; } }
 .fd-msg:empty { display: none; }
 .fd-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 46vh; overflow-y: auto; }
 .fd-list button { width: 100%; display: grid; gap: 2px; padding: 9px 10px; border: 0; border-radius: var(--r-sm); background: none; text-align: left; cursor: pointer; }
