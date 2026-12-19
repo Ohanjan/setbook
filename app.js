@@ -483,7 +483,7 @@
           ${days.length > 1 ? `<div class="seg day-pick" role="group" aria-label="Plan day">${days.map((d) => `<button type="button" data-act="home-day" data-day="${esc(d.id)}" aria-pressed="${d.id === day.id}" translate="no">${esc(d.name)}</button>`).join('')}</div>` : ''}
           ${n ? `<ul class="today">${rows}</ul>` : `<p class="muted">No exercises on this day yet. <a href="#/plan">Edit your plan</a>.</p>`}
           <div class="workout-foot">
-            ${firstOpen ? `<a class="btn primary" href="#/ex/${encodeURIComponent(firstOpen.id)}">${doneN ? 'Next' : 'Start with'}: <span translate="no">${esc(firstOpen.name)}</span></a>` : ''}
+            ${firstOpen ? `<a class="btn primary" href="#/ex/${encodeURIComponent(firstOpen.id)}">${doneN ? 'Next' : 'Start with'}:&nbsp;<span translate="no">${esc(firstOpen.name)}</span></a>` : ''}
             <a class="link small" href="#/plan">Edit plan</a>
           </div>
         </section>`;
