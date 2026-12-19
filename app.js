@@ -41,6 +41,10 @@
   const SB_URL = 'https://atqevtcnlqlmzwsjirqo.supabase.co';
   const SB_KEY = 'sb_publishable_DwginlgweBydWOW0R6Bd4w_Bxiot7fH';
   const AUTH = 'setbook.auth';
+  // Where links in Setbook's emails send people back to: this page, with no #route.
+  // Supabase only honours it if it is on the project's Redirect URLs list (Authentication > URL Configuration).
+  const SITE_URL = location.origin + location.pathname;
+  const withRedirect = (path) => `${path}${path.includes('?') ? '&' : '?'}redirect_to=${encodeURIComponent(SITE_URL)}`;
   const acct = {
     api: true,         // accounts are available (the Supabase project is configured)
     user: null,        // { id, username, displayName, share, gym, ... }
@@ -1645,13 +1649,31 @@
         if (free === false) throw new ApiError(409, 'taken', 'That username is taken. Try another.');
       }
       const d = a === 'register'
-        ? await sbFetch('/auth/v1/signup', { method: 'POST', auth: false, body: { email: b.email, password: b.password, data: { username: b.username, display_name: b.displayName, unit: b.unit, terms: b.terms } } })
+        ? await sbFetch(withRedirect('/auth/v1/signup'), { method: 'POST', auth: false, body: { email: b.email, password: b.password, data: { username: b.username, display_name: b.displayName, unit: b.unit, terms: b.terms } } })
         : await sbFetch('/auth/v1/token?grant_type=password', { method: 'POST', auth: false, body: { email: b.email, password: b.password } });
       if (!d || !d.access_token) throw new ApiError(200, 'confirm', 'Check your email and open the link to confirm your address, then sign in.');
       setTok(d);
       const user = await fetchMe();
       if (!user) { setTok(null); throw new ApiError(500, 'server', 'Your account is missing its profile. Try again in a moment.'); }
       return { user, created: a === 'register' };
+    }
+    if (a === 'resend') {
+      try {
+        await sbFetch(withRedirect('/auth/v1/resend'), { method: 'POST', auth: false, body: { type: 'signup', email: b.email } });
+      } catch (e) {
+        if (e.status === 429 || /rate_limit/.test(e.code)) throw new ApiError(429, 'rate', 'An email was sent very recently. Wait a minute, then try again.');
+        throw e;
+      }
+      return {};
+    }
+    // The confirmation link signed this browser in: store the tokens, then ask who they belong to
+    if (a === 'adopt_link') {
+      setTok({ ...b, user: null });
+      try {
+        const u = await sbFetch('/auth/v1/user');
+        setTok({ ...b, user: u });
+      } catch (e) { setTok(null); throw e; }
+      return {};
     }
     if (a === 'logout') {
       try { if (getTok()) await sbFetch('/auth/v1/logout?scope=local', { method: 'POST', body: {} }); } finally { setTok(null); }
@@ -1929,6 +1951,7 @@
   let authMode = 'login';
   function openAuth(mode = 'login') {
     authMode = mode;
+    showAuthForm();
     const f = $('#auth-form');
     f.reset();
     $('#auth-error').textContent = '';
@@ -1969,6 +1992,57 @@
     renderAuthMode();
   });
   $('#auth-cancel').addEventListener('click', () => authDlg.close());
+
+  // "Check your inbox": shown after sign-up, and when someone tries to sign in before confirming
+  let verifyEmail = '';
+  let resendTimer = null;
+  function showAuthForm() {
+    $('#auth-form').hidden = false;
+    $('#auth-verify').hidden = true;
+  }
+  function showVerify(email, { lead, note = '', canResendNow = false } = {}) {
+    verifyEmail = email;
+    $('#auth-form').hidden = true;
+    $('#auth-verify').hidden = false;
+    $('#verify-lead').innerHTML = lead || `We sent a confirmation link to <strong>${esc(email)}</strong>. Open it and you’ll be signed in to your new account.`;
+    $('#verify-note').textContent = note;
+    $('#verify-error').textContent = '';
+    startResendCooldown(canResendNow ? 0 : 60);
+    if (!authDlg.open) authDlg.showModal();
+    $('#verify-done').focus();
+  }
+  function startResendCooldown(sec) {
+    const b = $('#verify-resend');
+    clearInterval(resendTimer);
+    const tick = () => {
+      b.disabled = sec > 0;
+      b.textContent = sec > 0 ? `Resend in ${sec}s` : 'Resend email';
+      if (sec-- <= 0) clearInterval(resendTimer);
+    };
+    tick();
+    if (sec >= 0) resendTimer = setInterval(tick, 1000);
+  }
+  $('#verify-resend').addEventListener('click', async () => {
+    const b = $('#verify-resend');
+    $('#verify-error').textContent = '';
+    b.disabled = true;
+    try {
+      await api('resend', { body: { email: verifyEmail } });
+      $('#verify-note').textContent = `Sent again. It can take a minute or two; check spam or promotions too.`;
+      startResendCooldown(60);
+    } catch (e) {
+      $('#verify-error').textContent = e.code === 'network' ? "Can't reach the server. Check your connection." : e.message;
+      startResendCooldown(e.code === 'rate' ? 60 : 0);
+    }
+  });
+  $('#verify-done').addEventListener('click', () => { clearInterval(resendTimer); authDlg.close(); });
+  $('#verify-back').addEventListener('click', () => {
+    clearInterval(resendTimer);
+    showAuthForm();
+    $('#auth-form').email.value = verifyEmail;
+    $('#auth-form').email.focus();
+  });
+  authDlg.addEventListener('close', () => clearInterval(resendTimer));
   $('#auth-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const f = ev.target;
@@ -1994,6 +2068,14 @@
       route();
       sync();
     } catch (e) {
+      if (e.code === 'confirm') { showVerify(body.email); return; }
+      if (e.code === 'email_not_confirmed') {
+        showVerify(body.email, {
+          lead: `<strong>${esc(body.email)}</strong> hasn’t been confirmed yet. Open the link in the email we sent when you signed up, or get a new one.`,
+          canResendNow: true,
+        });
+        return;
+      }
       err.textContent = e.code === 'network' ? "Can't reach the server. Check your connection." : e.message;
     } finally {
       btn.disabled = false;
@@ -2708,6 +2790,21 @@
   });
 
   // ---------- boot ----------
+  // A confirmation link lands here as #access_token=…&type=signup, or #error=…&error_code=otp_expired when it is stale.
+  // Read it before the router does, and take the tokens out of the address bar and history.
+  const linkReturn = (() => {
+    const h = location.hash.slice(1);
+    if (!/(^|&)(access_token|error_code|error)=/.test(h)) return null;
+    const p = new URLSearchParams(h);
+    history.replaceState(null, '', location.pathname + location.search);
+    if (p.get('access_token')) {
+      return { ok: true, type: p.get('type') || '', tok: {
+        access_token: p.get('access_token'), refresh_token: p.get('refresh_token'),
+        expires_at: Number(p.get('expires_at')) || undefined, expires_in: Number(p.get('expires_in')) || 3600,
+      } };
+    }
+    return { ok: false, code: p.get('error_code') || p.get('error') || '' };
+  })();
   buildIndex();
   renderFilters();
   syncUnitButtons();
@@ -2722,10 +2819,22 @@
   // Find out who is signed in. Offline, the remembered account keeps working locally and syncs later.
   (async function initAccount() {
     const remembered = acct.user;
+    let confirmed = false;
+    if (linkReturn && linkReturn.ok && acct.api) {
+      try { await api('adopt_link', { body: linkReturn.tok }); confirmed = true; }
+      catch (e) { toast(e.code === 'network' ? 'Your email is confirmed. Sign in when you’re back online.' : 'Your email is confirmed. Sign in to continue.'); }
+    } else if (linkReturn && !linkReturn.ok) {
+      openAuth('login');
+      $('#auth-error').textContent = linkReturn.code === 'otp_expired'
+        ? 'That confirmation link has expired or was already used. Sign in to get a new one.'
+        : 'That link didn’t work. Sign in, and if your email isn’t confirmed yet we’ll send a new link.';
+    }
     try {
       const me = await api('me');
-      if (me.user) setUser(me.user);
-      else if (remembered) { setUser(null); toast('You were signed out. Sign in again to sync.'); }
+      if (me.user) {
+        setUser(me.user);
+        if (confirmed) toast(linkReturn.type === 'signup' ? `Email confirmed. Welcome, ${me.user.displayName || '@' + me.user.username}.` : `Signed in as @${me.user.username}.`);
+      } else if (remembered) { setUser(null); toast('You were signed out. Sign in again to sync.'); }
     } catch (e) {
       if (e.code === 'network') acct.offline = true;
       else if (e.code !== 'auth') acct.error = e.message;

@@ -704,6 +704,15 @@ dialog h2 { font-size: 32px; font-weight: 800; font-stretch: 64%; text-transform
 .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
 .auth-switch { margin: 0; padding-top: 14px; border-top: 1px solid var(--line); text-align: center; font-size: 13px; color: var(--muted); }
 .auth-switch:empty { display: none; }
+.verify { padding: 28px 24px 24px; display: grid; gap: 12px; }
+.verify h2 { margin-top: 2px; }
+.verify p { color: var(--ink-2); }
+.verify strong { color: var(--ink); overflow-wrap: anywhere; }
+.verify-mark { width: 52px; height: 52px; padding: 10px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); stroke-width: 2.4; }
+@media (prefers-reduced-motion: no-preference) {
+  .verify:not([hidden]) .verify-mark { animation: verify-pop 0.5s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+  @keyframes verify-pop { from { transform: scale(0.6) rotate(-12deg); opacity: 0; } }
+}
 #auth-form.no-server > .field, #auth-form.no-server > .field-row, #auth-form.no-server #auth-submit, #auth-form.no-server .auth-switch { display: none; }
 
 /* ---------- toast ---------- */
