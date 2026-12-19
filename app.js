@@ -31,13 +31,15 @@
     back: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6"/></svg>',
     x: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>',
     plus: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>',
+    right: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4l6 6-6 6"/></svg>',
+    scan: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V4h3M14 4h3v3M17 13v3h-3M6 16H3v-3M6 7v6M9 7v6M12 7v6M15 7v6"/></svg>',
   };
 
   // ---------- account state ----------
   // Signed out, data lives under KEY. Signed in, each account has its own copy under KEY + '.u<id>',
   // which also holds the outbox of changes waiting to reach the server.
   const WHO = 'setbook.who';
-  const TERMS_VERSION = '2026-12-16'; // privacy.html and terms.html; sent at sign-up and stored as the consent record
+  const TERMS_VERSION = '2026-12-19'; // privacy.html and terms.html; sent at sign-up and stored as the consent record
   // Accounts live on Supabase. The publishable key is meant to be public: the database's row-level security
   // decides what each signed-in user can read and change (see supabase/schema.sql).
   const SB_URL = 'https://atqevtcnlqlmzwsjirqo.supabase.co';
@@ -950,7 +952,7 @@
 
       <section class="setting">
         <h2>Start over</h2>
-        <p class="muted">Deletes every session, custom exercise, setting and your plan from ${acct.user ? 'your account and this browser' : 'this browser'}.</p>
+        <p class="muted">Deletes every session, custom exercise, setting, your plan and your food log from ${acct.user ? 'your account and this browser' : 'this browser'}.</p>
         <button type="button" class="btn danger" data-act="wipe">Delete all data</button>
       </section>
 
@@ -2511,7 +2513,7 @@
   function route() {
     const h = decodeURIComponent(location.hash.replace(/^#/, '')) || '/';
     const m = h.match(/^\/ex\/(.+)$/);
-    ui.view = h.startsWith('/history') ? 'history' : h.startsWith('/settings') ? 'settings' : h.startsWith('/community') ? 'community' : h.startsWith('/plan') ? 'plan' : 'train';
+    ui.view = h.startsWith('/history') ? 'history' : h.startsWith('/settings') ? 'settings' : h.startsWith('/community') ? 'community' : h.startsWith('/plan') ? 'plan' : h.startsWith('/food') ? 'food' : 'train';
     const prevEx = ui.exId, prevView = ui.lastView;
     ui.exId = m ? m[1] : null;
     if (ui.exId && ui.exId !== prevEx) ui.loadAnim = true;
@@ -2526,6 +2528,7 @@
     $('#view-settings').hidden = ui.view !== 'settings';
     $('#view-community').hidden = ui.view !== 'community';
     $('#view-plan').hidden = ui.view !== 'plan';
+    $('#view-food').hidden = ui.view !== 'food';
     $$('[data-nav]').forEach((a) => a.toggleAttribute('aria-current', a.dataset.nav === ui.view));
     if (ui.view === 'train') {
       renderDetail();
@@ -2537,6 +2540,7 @@
       }
     } else if (ui.view === 'history') renderHistory();
     else if (ui.view === 'plan') renderPlan();
+    else if (ui.view === 'food') window.SetbookFood.render(h.replace(/^\/food\/?/, ''));
     else if (ui.view === 'community') renderCommunity(h.startsWith('/community/people') ? 'people' : h.startsWith('/community/gym') ? 'gym' : h.startsWith('/community/boards') ? 'boards' : 'feed');
     else renderSettings();
   }
@@ -2829,10 +2833,10 @@
         installPrompt.userChoice.finally(() => { installPrompt = null; renderSettings(); });
       }
     } else if (act === 'export') {
-      const { v, unit, sessions, custom, prefs, plan } = db;
+      const { v, unit, sessions, custom, prefs, plan, food } = db;
       const u = acct.user;
       const account = u ? { username: u.username, name: u.displayName, email: u.email || '', sharing: !!u.share, gym: u.gym ? u.gym.name || u.gym : null } : undefined;
-      const blob = new Blob([JSON.stringify({ v, exported: new Date().toISOString(), account, unit, sessions, custom, prefs, plan: plan || null }, null, 2)], { type: 'application/json' });
+      const blob = new Blob([JSON.stringify({ v, exported: new Date().toISOString(), account, unit, sessions, custom, prefs, plan: plan || null, food: food || null }, null, 2)], { type: 'application/json' });
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
       link.download = `setbook-backup-${today()}.json`;
@@ -2860,13 +2864,14 @@
       deleteAccount();
     } else if (act === 'wipe') {
       if (!confirm(acct.user
-        ? 'Delete all sessions, custom exercises and settings from your account, on every device? Export a backup first if you might want them back.'
-        : 'Delete all sessions, custom exercises and settings? Export a backup first if you might want them back.')) return;
+        ? 'Delete all sessions, custom exercises and settings from your account, on every device, and your food log from this browser? Export a backup first if you might want them back.'
+        : 'Delete all sessions, custom exercises, settings and your food log? Export a backup first if you might want them back.')) return;
       for (const s of db.sessions) queue('s', s.id, null);
       for (const c of db.custom) queue('c', c.id, null);
       for (const id of Object.keys(db.prefs)) queue('p', id, null);
       if (planDays().length) queue('plan', 'plan', null);
-      db = { ...db, sessions: [], custom: [], prefs: {}, plan: null };
+      db = { ...db, sessions: [], custom: [], prefs: {}, plan: null, food: null };
+      window.SetbookFood.reset();
       save(); buildIndex();
       for (const k of Object.keys(drafts)) delete drafts[k];
       renderSettings();
@@ -2975,8 +2980,9 @@
       for (const x of fresh) queue('s', x.id, sessionOut(x));
       for (const c of freshCustom) queue('c', c.id, customOut(c));
       if (!planDays().length && data.plan && Array.isArray(data.plan.days) && data.plan.days.length) { db.plan = data.plan; queue('plan', 'plan', db.plan); }
+      const foodAdded = window.SetbookFood.importData(data.food);
       save(); buildIndex(); renderSettings();
-      toast(fresh.length ? `Imported ${fresh.length} session${fresh.length === 1 ? '' : 's'}.` : 'Nothing new in that backup.');
+      toast(fresh.length ? `Imported ${fresh.length} session${fresh.length === 1 ? '' : 's'}.` : foodAdded ? `Imported ${foodAdded} food log item${foodAdded === 1 ? '' : 's'}.` : 'Nothing new in that backup.');
     });
   });
 
@@ -3010,6 +3016,10 @@
   })();
   buildIndex();
   renderFilters();
+  window.SetbookFood.init({
+    db: () => db, save, toast, esc, uid, today, fmtDate, isoDay, parseNum, emptyState, LB,
+    icon: (k) => ({ ...ICON, left: ICON.back }[k] || ''),
+  });
   syncUnitButtons();
   syncLangButtons();
   window.addEventListener('hashchange', route);

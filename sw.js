@@ -1,12 +1,14 @@
 // Setbook service worker: lets the installed app open with no signal.
 // Same-origin files are fetched from the network first so updates show up at once, and fall back to the
 // cached copy when the network is down or too slow. Supabase calls are never cached: sync has its own offline outbox.
-const CACHE = 'setbook-v10';
+const CACHE = 'setbook-v11';
 const SHELL = [
   './',
   'index.html',
   'styles.css',
   'app.js',
+  'food.js',
+  'data/foods.js',
   'i18n/cs.js',
   'i18n/i18n.js',
   'data/curated.js',

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://atqevtcnlqlmzwsjirqo.supabase.co; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://atqevtcnlqlmzwsjirqo.supabase.co https://world.openfoodfacts.org https://search.openfoodfacts.org; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#0a0b0d" media="(prefers-color-scheme: light)">
@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <!-- ?v= forces browsers to fetch new copies after an update. Change it whenever styles.css, app.js or data/ change. -->
-  <link rel="stylesheet" href="styles.css?v=2026-12-19d">
+  <link rel="stylesheet" href="styles.css?v=2026-12-19e">
 </head>
 <body>
   <header class="topbar">
@@ -24,9 +24,10 @@
     <nav class="nav" aria-label="Main">
       <a href="#/" data-nav="train">Exercises</a>
       <a href="#/plan" data-nav="plan">Plan</a>
+      <a href="#/food" data-nav="food">Food</a>
       <a href="#/history" data-nav="history">History</a>
       <a href="#/community" data-nav="community">Community</a>
-      <a href="#/settings" data-nav="settings">Settings</a>
+      <a href="#/settings" data-nav="settings" class="nav-settings" aria-label="Settings"><span class="nav-label">Settings</span><svg class="nav-gear" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"/></svg></a>
     </nav>
     <button type="button" class="acct-btn" id="acct-btn">Sign in</button>
     <div class="unit-switch" role="group" aria-label="Weight unit">
@@ -62,6 +63,7 @@
     <section class="page" id="view-settings" hidden></section>
     <section class="page" id="view-community" hidden></section>
     <section class="page" id="view-plan" hidden></section>
+    <section class="page" id="view-food" hidden></section>
   </main>
 
   <dialog id="custom-dlg">
@@ -192,11 +194,13 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="data/curated.js?v=2026-12-19d"></script>
-  <script src="data/library.js?v=2026-12-19d"></script>
-  <script src="data/anatomy.js?v=2026-12-19d"></script>
-  <script src="i18n/cs.js?v=2026-12-19d"></script>
-  <script src="i18n/i18n.js?v=2026-12-19d"></script>
-  <script src="app.js?v=2026-12-19d"></script>
+  <script src="data/curated.js?v=2026-12-19e"></script>
+  <script src="data/library.js?v=2026-12-19e"></script>
+  <script src="data/anatomy.js?v=2026-12-19e"></script>
+  <script src="data/foods.js?v=2026-12-19e"></script>
+  <script src="food.js?v=2026-12-19e"></script>
+  <script src="i18n/cs.js?v=2026-12-19e"></script>
+  <script src="i18n/i18n.js?v=2026-12-19e"></script>
+  <script src="app.js?v=2026-12-19e"></script>
 </body>
 </html>
