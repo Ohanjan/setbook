@@ -474,7 +474,7 @@ window.SETBOOK_CS = {
 
     // ---------- welcome screen ----------
     'Free training log': 'Tréninkový deník zdarma',
-    'Know what to lift next time': 'Vězte, co zvednout příště',
+    'Know what to lift next time': 'Vždy víte, kolik zvednout příště',
     'Log your sets and Setbook works out the weight and reps for your next session. Plan your week, track your food and watch your numbers climb.': 'Zapisujte své série a Setbook vám spočítá váhu a opakování na příští trénink. Naplánujte si týden, sledujte jídlo a dívejte se, jak čísla rostou.',
     'Start logging': 'Začít zapisovat',
     'Open my log': 'Otevřít můj deník',
