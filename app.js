@@ -541,6 +541,58 @@
   }
 
   // First visit: nothing logged and no plan
+  // ---------- welcome screen: first visit only ----------
+  const WELCOMED = 'setbook.welcomed';
+  function isNewVisitor() {
+    try { if (localStorage.getItem(WELCOMED)) return false; } catch (e) { /* storage blocked: treat as new */ }
+    return !acct.user && !db.sessions.length && !planDays().length;
+  }
+  function markWelcomed() { try { localStorage.setItem(WELCOMED, '1'); } catch (e) { /* ignore */ } }
+  function renderWelcome() {
+    const u = db.unit;
+    const w = u === 'kg' ? 82.5 : 185;
+    const load = loadBar(w, u);
+    const feats = [
+      ['Next-weight suggestions', 'Reach the top of your rep range and Setbook adds weight. Stall twice and it backs off.'],
+      ['Over 900 exercises', 'Classic lifts, research-backed picks and what is trending, each with the muscles it works on a body map.'],
+      ['Plan your week', 'Start from a template or build your own days. Setbook warns you when a muscle gets too much.'],
+      ['See your progress', 'A calendar of training days, weekly sets per muscle and every personal record.'],
+      ['Food and calories', 'Log meals, look up barcodes, save recipes and estimate a daily calorie target.'],
+      ['Train with friends', 'Follow people, join your gym and compare lifts on the leaderboards.'],
+    ];
+    $('#view-welcome').innerHTML = `<div class="wl">
+      <div class="wl-hero">
+        <div class="wl-copy">
+          <p class="wl-eyebrow">Free training log</p>
+          <h1>Know what to lift next time</h1>
+          <p class="wl-lead">Log your sets and Setbook works out the weight and reps for your next session. Plan your week, track your food and watch your numbers climb.</p>
+          <div class="wl-cta">
+            <a class="btn primary" href="#/" data-welcome="start">Start logging</a>
+            <button type="button" class="btn" data-welcome="register">Create an account</button>
+          </div>
+          <p class="wl-note muted">No account needed: your log is saved in this browser and works offline. Already have an account? <button type="button" class="link" data-welcome="login">Sign in</button></p>
+        </div>
+        <div class="wl-demo" aria-hidden="true">
+          <div class="block next">
+            <p class="wl-demo-ex"><span translate="no">Barbell bench press</span><span class="muted">Next session</span></p>
+            <div class="next-main">
+              <span class="next-w">${fmt(w)}<small>${u}</small></span>
+              <span class="next-reps"><span class="muted">×</span> 8, 8, 8 <small>reps</small></span>
+              <span class="dir dir-up">Increase</span>
+            </div>
+            ${load ? `<figure class="load">${barbellSvg(load, u)}<figcaption>Each side: <strong>${load.plates.map((p) => fmt(p.w)).join(' + ')}</strong> ${u}</figcaption></figure>` : ''}
+          </div>
+        </div>
+      </div>
+      <ul class="wl-feats">${feats.map(([t, d], i) => `<li><span class="wl-num">${String(i + 1).padStart(2, '0')}</span><h2>${t}</h2><p>${d}</p></li>`).join('')}</ul>
+      <div class="wl-end">
+        <p>Free, with no ads and no tracking. In English and Czech.</p>
+        <a class="btn primary" href="#/" data-welcome="start">Start logging</a>
+      </div>
+      <p class="legal-links"><a href="terms.html#health">Health and safety</a><a href="privacy.html">Privacy policy</a><a href="terms.html">Terms of use</a></p>
+    </div>`;
+  }
+
   function renderStartDetail() {
     $('#detail').innerHTML = `<div class="empty">
       <h1>Pick an exercise</h1>
@@ -2511,9 +2563,13 @@
 
   // ---------- routing ----------
   function route() {
-    const h = decodeURIComponent(location.hash.replace(/^#/, '')) || '/';
+    let h = decodeURIComponent(location.hash.replace(/^#/, '')) || '/';
+    // Signed in from the welcome screen: go straight to the app
+    if (h === '/welcome' && acct.user) { history.replaceState(null, '', '#/'); h = '/'; }
     const m = h.match(/^\/ex\/(.+)$/);
-    ui.view = h.startsWith('/history') ? 'history' : h.startsWith('/settings') ? 'settings' : h.startsWith('/community') ? 'community' : h.startsWith('/plan') ? 'plan' : h.startsWith('/food') ? 'food' : 'train';
+    ui.view = h === '/welcome' ? 'welcome' : h.startsWith('/history') ? 'history' : h.startsWith('/settings') ? 'settings' : h.startsWith('/community') ? 'community' : h.startsWith('/plan') ? 'plan' : h.startsWith('/food') ? 'food' : 'train';
+    if (ui.view !== 'welcome' && ui.lastView === 'welcome') markWelcomed();
+    document.body.classList.toggle('on-welcome', ui.view === 'welcome');
     const prevEx = ui.exId, prevView = ui.lastView;
     ui.exId = m ? m[1] : null;
     if (ui.exId && ui.exId !== prevEx) ui.loadAnim = true;
@@ -2529,6 +2585,7 @@
     $('#view-community').hidden = ui.view !== 'community';
     $('#view-plan').hidden = ui.view !== 'plan';
     $('#view-food').hidden = ui.view !== 'food';
+    $('#view-welcome').hidden = ui.view !== 'welcome';
     $$('[data-nav]').forEach((a) => a.toggleAttribute('aria-current', a.dataset.nav === ui.view));
     if (ui.view === 'train') {
       renderDetail();
@@ -2541,6 +2598,7 @@
     } else if (ui.view === 'history') renderHistory();
     else if (ui.view === 'plan') renderPlan();
     else if (ui.view === 'food') window.SetbookFood.render(h.replace(/^\/food\/?/, ''));
+    else if (ui.view === 'welcome') { renderWelcome(); window.scrollTo(0, 0); }
     else if (ui.view === 'community') renderCommunity(h.startsWith('/community/people') ? 'people' : h.startsWith('/community/gym') ? 'gym' : h.startsWith('/community/boards') ? 'boards' : 'feed');
     else renderSettings();
   }
@@ -3023,6 +3081,15 @@
   syncUnitButtons();
   syncLangButtons();
   window.addEventListener('hashchange', route);
+  // First visit: open on the welcome screen in place of the exercise library
+  if ((location.hash === '' || location.hash === '#/') && isNewVisitor()) history.replaceState(null, '', '#/welcome');
+  $('#view-welcome').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-welcome]');
+    if (!b) return;
+    const a = b.dataset.welcome;
+    if (a === 'start') markWelcomed();
+    else openAuth(a);
+  });
   $('#acct-btn').addEventListener('click', () => {
     if (acct.user) location.hash = '#/settings';
     else openAuth('login');

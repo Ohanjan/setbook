@@ -472,6 +472,27 @@ window.SETBOOK_CS = {
     'Your email is confirmed. Sign in to continue.': 'E-mail je potvrzený. Pokračujte přihlášením.',
     "Your email is confirmed. Sign in when you're back online.": 'E-mail je potvrzený. Přihlaste se, až budete zase online.',
 
+    // ---------- welcome screen ----------
+    'Free training log': 'Tréninkový deník zdarma',
+    'Know what to lift next time': 'Vězte, co zvednout příště',
+    'Log your sets and Setbook works out the weight and reps for your next session. Plan your week, track your food and watch your numbers climb.': 'Zapisujte své série a Setbook vám spočítá váhu a opakování na příští trénink. Naplánujte si týden, sledujte jídlo a dívejte se, jak čísla rostou.',
+    'Start logging': 'Začít zapisovat',
+    'No account needed: your log is saved in this browser and works offline. Already have an account?': 'Účet není potřeba: deník se ukládá v tomto prohlížeči a funguje i offline. Už účet máte?',
+    'Increase': 'Přidat',
+    'Next-weight suggestions': 'Návrhy další váhy',
+    'Reach the top of your rep range and Setbook adds weight. Stall twice and it backs off.': 'Dosáhnete horní hranice rozsahu opakování a Setbook přidá váhu. Dvakrát se zaseknete a trochu ubere.',
+    'Over 900 exercises': 'Přes 900 cviků',
+    'Classic lifts, research-backed picks and what is trending, each with the muscles it works on a body map.': 'Klasické cviky, cviky ověřené výzkumem i aktuální trendy, u každého svaly, které zapojuje, na mapě těla.',
+    'Plan your week': 'Naplánujte si týden',
+    'Start from a template or build your own days. Setbook warns you when a muscle gets too much.': 'Začněte ze šablony nebo si sestavte vlastní dny. Setbook vás upozorní, když má některý sval příliš mnoho.',
+    'See your progress': 'Sledujte pokrok',
+    'A calendar of training days, weekly sets per muscle and every personal record.': 'Kalendář tréninků, týdenní série na sval a všechny osobní rekordy.',
+    'Food and calories': 'Jídlo a kalorie',
+    'Log meals, look up barcodes, save recipes and estimate a daily calorie target.': 'Zapisujte jídla, vyhledávejte čárové kódy, ukládejte recepty a odhadněte denní příjem kalorií.',
+    'Train with friends': 'Trénujte s přáteli',
+    'Follow people, join your gym and compare lifts on the leaderboards.': 'Sledujte ostatní, přidejte se ke své posilovně a porovnávejte výkony v žebříčcích.',
+    'Free, with no ads and no tracking. In English and Czech.': 'Zdarma, bez reklam a bez sledování. V angličtině i češtině.',
+
     // ---------- food ----------
     'Food': 'Jídlo',
     'Diary': 'Deník',
