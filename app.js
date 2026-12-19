@@ -541,13 +541,7 @@
   }
 
   // First visit: nothing logged and no plan
-  // ---------- welcome screen: first visit only ----------
-  const WELCOMED = 'setbook.welcomed';
-  function isNewVisitor() {
-    try { if (localStorage.getItem(WELCOMED)) return false; } catch (e) { /* storage blocked: treat as new */ }
-    return !acct.user && !db.sessions.length && !planDays().length;
-  }
-  function markWelcomed() { try { localStorage.setItem(WELCOMED, '1'); } catch (e) { /* ignore */ } }
+  // ---------- welcome screen: shown every time the site is opened ----------
   function renderWelcome() {
     const u = db.unit;
     const w = u === 'kg' ? 82.5 : 185;
@@ -567,10 +561,13 @@
           <h1>Know what to lift next time</h1>
           <p class="wl-lead">Log your sets and Setbook works out the weight and reps for your next session. Plan your week, track your food and watch your numbers climb.</p>
           <div class="wl-cta">
-            <a class="btn primary" href="#/" data-welcome="start">Start logging</a>
-            <button type="button" class="btn" data-welcome="register">Create an account</button>
+            ${acct.user
+              ? '<a class="btn primary" href="#/">Open my log</a>'
+              : '<a class="btn primary" href="#/">Start logging</a><button type="button" class="btn" data-welcome="register">Create an account</button>'}
           </div>
-          <p class="wl-note muted">No account needed: your log is saved in this browser and works offline. Already have an account? <button type="button" class="link" data-welcome="login">Sign in</button></p>
+          ${acct.user
+            ? `<p class="wl-note muted">Signed in as <b translate="no">@${esc(acct.user.username)}</b></p>`
+            : '<p class="wl-note muted">No account needed: your log is saved in this browser and works offline. Already have an account? <button type="button" class="link" data-welcome="login">Sign in</button></p>'}
         </div>
         <div class="wl-demo" aria-hidden="true">
           <div class="block next">
@@ -587,7 +584,7 @@
       <ul class="wl-feats">${feats.map(([t, d], i) => `<li><span class="wl-num">${String(i + 1).padStart(2, '0')}</span><h2>${t}</h2><p>${d}</p></li>`).join('')}</ul>
       <div class="wl-end">
         <p>Free, with no ads and no tracking. In English and Czech.</p>
-        <a class="btn primary" href="#/" data-welcome="start">Start logging</a>
+        <a class="btn primary" href="#/">${acct.user ? 'Open my log' : 'Start logging'}</a>
       </div>
       <p class="legal-links"><a href="terms.html#health">Health and safety</a><a href="privacy.html">Privacy policy</a><a href="terms.html">Terms of use</a></p>
     </div>`;
@@ -2564,11 +2561,8 @@
   // ---------- routing ----------
   function route() {
     let h = decodeURIComponent(location.hash.replace(/^#/, '')) || '/';
-    // Signed in from the welcome screen: go straight to the app
-    if (h === '/welcome' && acct.user) { history.replaceState(null, '', '#/'); h = '/'; }
     const m = h.match(/^\/ex\/(.+)$/);
     ui.view = h === '/welcome' ? 'welcome' : h.startsWith('/history') ? 'history' : h.startsWith('/settings') ? 'settings' : h.startsWith('/community') ? 'community' : h.startsWith('/plan') ? 'plan' : h.startsWith('/food') ? 'food' : 'train';
-    if (ui.view !== 'welcome' && ui.lastView === 'welcome') markWelcomed();
     document.body.classList.toggle('on-welcome', ui.view === 'welcome');
     const prevEx = ui.exId, prevView = ui.lastView;
     ui.exId = m ? m[1] : null;
@@ -3081,14 +3075,12 @@
   syncUnitButtons();
   syncLangButtons();
   window.addEventListener('hashchange', route);
-  // First visit: open on the welcome screen in place of the exercise library
-  if ((location.hash === '' || location.hash === '#/') && isNewVisitor()) history.replaceState(null, '', '#/welcome');
+  // Opening the site's main address shows the welcome screen; links to a page (#/food, #/ex/...) go straight there
+  if (location.hash === '' || location.hash === '#/') history.replaceState(null, '', '#/welcome');
   $('#view-welcome').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-welcome]');
     if (!b) return;
-    const a = b.dataset.welcome;
-    if (a === 'start') markWelcomed();
-    else openAuth(a);
+    openAuth(b.dataset.welcome);
   });
   $('#acct-btn').addEventListener('click', () => {
     if (acct.user) location.hash = '#/settings';
