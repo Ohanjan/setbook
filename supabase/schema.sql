@@ -801,3 +801,33 @@ grant execute on function public.username_available(text) to anon, authenticated
 revoke execute on all functions in schema private from public, anon;
 grant execute on function private.e1rm(numeric, integer), private.valid_id(text), private.valid_plan(jsonb), private.valid_rate(jsonb), private.bump_rev(uuid),
   private.shares(uuid), private.like_escape(text), private.my_gym(), private.scrub_deleted(), private.delete_account() to authenticated;
+
+-- ---------- Two-step sign-in (authenticator app codes) ----------
+-- Once an account has a verified authenticator factor, its sessions only see data after the code step (aal2).
+-- Accounts without a factor are unaffected. Restrictive policies are ANDed with the permissive ones above.
+create or replace function private.mfa_ok() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select coalesce(auth.jwt()->>'aal', '') = 'aal2'
+    or not exists (select 1 from auth.mfa_factors f where f.user_id = auth.uid() and f.status = 'verified')
+$$;
+revoke execute on function private.mfa_ok() from public, anon;
+grant execute on function private.mfa_ok() to authenticated;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['profiles','settings','sessions','session_notes','custom_exercises','exercise_prefs','gyms','gym_members','follows'] loop
+    execute format('drop policy if exists "two-step: code entered" on public.%I', t);
+    execute format('create policy "two-step: code entered" on public.%I as restrictive for all to authenticated using ((select private.mfa_ok())) with check ((select private.mfa_ok()))', t);
+  end loop;
+end $$;
+
+-- delete_account runs as definer and so skips row security: check the code step explicitly
+create or replace function private.delete_account() returns void
+language plpgsql security definer set search_path = '' as $$
+declare uid uuid := auth.uid();
+begin
+  if uid is null then raise exception 'Sign in first.' using errcode = '42501'; end if;
+  if not private.mfa_ok() then raise exception 'Enter your authenticator code first.' using errcode = '42501'; end if;
+  delete from auth.users where id = uid;
+end $$;
