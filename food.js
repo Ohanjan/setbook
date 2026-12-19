@@ -283,6 +283,7 @@ window.SetbookFood = (function () {
     d.addEventListener('click', onDialogClick);
     d.addEventListener('submit', onDialogSubmit);
     d.addEventListener('input', onDialogInput);
+    d.addEventListener('change', (ev) => { if (ev.target.matches('[data-photo]')) readPhoto(ev.target); });
     dlg.el = d;
     return d;
   }
@@ -295,7 +296,12 @@ window.SetbookFood = (function () {
     setTimeout(() => d.querySelector('#food-q')?.focus(), 30);
   }
 
-  const canScan = () => 'BarcodeDetector' in window && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  // Live scanning works wherever there is a camera: the browser's own detector, else barcode.js
+  const canScan = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && !!window.SetbookBarcode;
+  // "Take a photo" opens the camera on phones and tablets; on a computer it would just be a second file picker
+  const canCapture = () => window.matchMedia('(pointer: coarse)').matches;
+  const SVG_CAM = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.5h3l1.5-2h5L14 6.5h3v9.5H3z"/><circle cx="10" cy="11" r="3"/></svg>';
+  const SVG_IMG = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="1.5"/><circle cx="7.5" cy="8.5" r="1.5"/><path d="M3.5 15l4.5-4.5 3 3 2-2 3.5 3.5"/></svg>';
 
   function showSearch(msg = '') {
     const d = dialog();
@@ -306,10 +312,15 @@ window.SetbookFood = (function () {
         <input id="food-q" type="search" placeholder="Search foods, brands or recipes" autocomplete="off" aria-label="Search foods" value="${C.esc(dlg.q || '')}">
         <button type="submit" class="btn">Search online</button>
       </form>
-      <div class="fd-tools">
-        ${canScan() ? `<button type="button" class="btn small" data-fact="scan">${C.icon('scan')}Scan barcode</button>` : ''}
+      <div class="fd-bc">
+        <h3 class="list-label flush">Barcode</h3>
+        <div class="fd-tools">
+          ${canScan() ? `<button type="button" class="btn small" data-fact="scan">${C.icon('scan')}Scan with camera</button>` : ''}
+          ${canCapture() ? `<label class="btn small fd-file">${SVG_CAM}<span>Take a photo</span><input type="file" accept="image/*" capture="environment" data-photo></label>` : ''}
+          <label class="btn small fd-file">${SVG_IMG}<span>Upload a photo</span><input type="file" accept="image/*" data-photo></label>
+        </div>
         <form class="fd-code" data-form="code">
-          <input name="code" inputmode="numeric" pattern="[0-9]*" maxlength="14" placeholder="Barcode number" aria-label="Barcode number" autocomplete="off">
+          <input name="code" inputmode="numeric" pattern="[0-9]*" maxlength="14" placeholder="Or type the barcode number" aria-label="Barcode number" autocomplete="off">
           <button type="submit" class="btn small">Look up</button>
         </form>
       </div>
@@ -418,18 +429,19 @@ window.SetbookFood = (function () {
     </div>`;
     const video = d.querySelector('video');
     try {
-      const det = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
       dlg.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
       video.srcObject = dlg.stream;
       await video.play();
+      let last = null;
       const tick = async () => {
         if (!dlg.stream) return;
         try {
-          const codes = await det.detect(video);
-          const c = codes.find((x) => /^\d{8,14}$/.test(x.rawValue));
-          if (c) { stopScan(); lookupCode(c.rawValue); return; }
+          // The same code in two frames in a row, so a half-focused frame can't misread
+          const c = await window.SetbookBarcode.fromVideo(video);
+          if (c && c === last) { stopScan(); lookupCode(c); return; }
+          last = c;
         } catch (e) { /* keep trying */ }
-        dlg.timer = setTimeout(tick, 250);
+        dlg.timer = setTimeout(tick, 200);
       };
       tick();
     } catch (e) {
@@ -438,6 +450,25 @@ window.SetbookFood = (function () {
       if (m) m.textContent = e && e.name === 'NotAllowedError' ? 'Camera access was blocked. Allow it in the browser, or type the barcode number instead.' : "The camera couldn't start. Type the barcode number instead.";
     }
   }
+  // ---------- barcode from a photo ----------
+  async function readPhoto(input) {
+    const file = input.files && input.files[0];
+    input.value = '';
+    if (!file) return;
+    const msg = dlg.el.querySelector('.fd-msg');
+    if (msg) msg.innerHTML = '<p class="muted">Reading the barcode…</p>';
+    let code = null;
+    try { code = await window.SetbookBarcode.fromFile(file); } catch (e) {
+      showSearch("<p class=\"form-error\">That file couldn't be opened as a picture. Try a JPG or PNG photo.</p>");
+      return;
+    }
+    if (!code) {
+      showSearch("<p class=\"form-error\">No barcode found in that photo. Take it straight on, close enough that the bars fill most of the picture and in focus, or type the number.</p>");
+      return;
+    }
+    lookupCode(code);
+  }
+
   function stopScan() {
     clearTimeout(dlg.timer);
     if (dlg.stream) { dlg.stream.getTracks().forEach((t) => t.stop()); dlg.stream = null; }
