@@ -477,6 +477,7 @@ window.SETBOOK_CS = {
     'Know what to lift next time': 'Vězte, co zvednout příště',
     'Log your sets and Setbook works out the weight and reps for your next session. Plan your week, track your food and watch your numbers climb.': 'Zapisujte své série a Setbook vám spočítá váhu a opakování na příští trénink. Naplánujte si týden, sledujte jídlo a dívejte se, jak čísla rostou.',
     'Start logging': 'Začít zapisovat',
+    'Open my log': 'Otevřít můj deník',
     'No account needed: your log is saved in this browser and works offline. Already have an account?': 'Účet není potřeba: deník se ukládá v tomto prohlížeči a funguje i offline. Už účet máte?',
     'Increase': 'Přidat',
     'Next-weight suggestions': 'Návrhy další váhy',
