@@ -21,8 +21,10 @@
     const d = new Date(iso + 'T00:00:00');
     const opts = { weekday: 'short', day: 'numeric', month: 'short' };
     if (long || d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
-    return d.toLocaleDateString(undefined, opts);
+    return d.toLocaleDateString(LOC(), opts);
   };
+  // Dates follow the app's language (i18n/i18n.js); in English they keep the browser's own format
+  const LOC = () => (window.SETBOOK_I18N && window.SETBOOK_I18N.lang === 'cs' ? 'cs-CZ' : undefined);
   const e1rm = (w, r) => (r <= 0 ? 0 : r === 1 ? w : w * (1 + r / 30));
 
   const ICON = {
@@ -117,7 +119,11 @@
     for (const s of db.sessions) {
       if (!EX.some((e) => e.id === s.ex)) EX.push({ id: s.ex, name: s.exName || 'Removed exercise', group: 'Other', sec: '', equip: 'Other', kind: 'c', src: 'custom', cue: '', why: '', orphan: true });
     }
-    for (const e of EX) e.hay = `${e.name} ${e.group} ${e.sec} ${e.equip}`.toLowerCase();
+    for (const e of EX) {
+      e.hay = `${e.name} ${e.group} ${e.sec} ${e.equip}`.toLowerCase();
+      const cs = window.SETBOOK_I18N ? window.SETBOOK_I18N.hay(e) : '';
+      if (cs) e.hay += ' ' + cs; // Czech muscle and equipment names find the exercise too
+    }
     BY_ID = new Map(EX.map((e) => [e.id, e]));
   }
 
@@ -320,12 +326,12 @@
         .filter((s) => !seen.has(s.ex) && seen.add(s.ex) && BY_ID.has(s.ex)).slice(0, 5);
       if (recent.length) {
         html += `<h3 class="list-label">Recent</h3>` + recent.map((s) => rowHtml(BY_ID.get(s.ex), true)).join('');
-        html += `<h3 class="list-label">All exercises <span>${items.length.toLocaleString()}</span></h3>`;
+        html += `<h3 class="list-label">All exercises <span>${items.length.toLocaleString(LOC())}</span></h3>`;
       } else {
-        html += `<h3 class="list-label">${items.length.toLocaleString()} exercises</h3>`;
+        html += `<h3 class="list-label">${items.length.toLocaleString(LOC())} exercises</h3>`;
       }
     } else {
-      html += `<h3 class="list-label">${items.length ? `${items.length.toLocaleString()} match${items.length === 1 ? '' : 'es'}` : 'No matches'}</h3>`;
+      html += `<h3 class="list-label">${items.length ? `${items.length.toLocaleString(LOC())} match${items.length === 1 ? '' : 'es'}` : 'No matches'}</h3>`;
     }
 
     html += items.slice(0, ui.limit).map((e) => rowHtml(e)).join('');
@@ -431,7 +437,7 @@
       const iso = isoDay(d);
       const state = iso === todayIso ? (trained.has(iso) ? 'done today' : 'today') : iso > todayIso ? 'future' : trained.has(iso) ? 'done' : 'rest';
       return `<li class="wd wd-${state.replace(' ', '-')}" title="${fmtDate(iso)}: ${trained.has(iso) ? 'trained' : iso > todayIso ? 'coming up' : 'rest'}">
-          <span class="wd-name">${d.toLocaleDateString(undefined, { weekday: 'narrow' })}</span>
+          <span class="wd-name">${d.toLocaleDateString(LOC(), { weekday: 'narrow' })}</span>
           <span class="wd-plate" aria-hidden="true"></span>
           <span class="sr">${fmtDate(iso)}, ${trained.has(iso) ? 'trained' : iso > todayIso ? 'coming up' : 'rest day'}</span>
         </li>`;
@@ -511,7 +517,7 @@
 
     $('#detail').innerHTML = `<div class="dash">
       <header class="dash-head">
-        <p class="dash-date">${new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+        <p class="dash-date">${new Date().toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
         <div class="dash-week">
           <ol class="week-strip" aria-label="This week">${week}</ol>
           <p class="streak"><b>${streak}</b> ${streak === 1 ? 'week' : 'weeks'} in a row</p>
@@ -784,7 +790,7 @@
   // A competition plate with a number stamped on it
   const plateStamp = (n, label, color) => `<div class="stamp">
       <span class="stamp-plate plate-fill-${color}"><b>${n}</b></span>
-      <span class="stamp-label">${label}</span>
+      <span class="stamp-label" data-n="${n}">${label}</span>
     </div>`;
 
   // ---------- history page ----------
@@ -799,7 +805,7 @@
     for (let w = 0; w < WEEKS; w++) {
       const mon = addDays(start, w * 7);
       const month = mon.getMonth();
-      const head = month !== lastMonth ? mon.toLocaleDateString(undefined, { month: 'short' }) : '';
+      const head = month !== lastMonth ? mon.toLocaleDateString(LOC(), { month: 'short' }) : '';
       lastMonth = month;
       const cells = [];
       for (let d = 0; d < 7; d++) {
@@ -842,7 +848,7 @@
           ${weeks.map((w) => `<div class="wk${w.now ? ' wk-now' : ''}"><span class="wk-bar" style="height:${(w.sets / max) * 100}%">${w.sets ? `<b>${w.sets}</b>` : ''}</span></div>`).join('')}
           ${avg ? `<span class="weeks-avg" style="bottom:${(avg / max) * 100}%"></span>` : ''}
         </div>
-        <div class="weeks-labels">${weeks.map((w, i) => `<span${w.now ? ' class="now"' : ''}>${w.now ? 'Now' : i % 3 === 0 ? w.from.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : ''}</span>`).join('')}</div>
+        <div class="weeks-labels">${weeks.map((w, i) => `<span${w.now ? ' class="now"' : ''}>${w.now ? 'Now' : i % 3 === 0 ? w.from.toLocaleDateString(LOC(), { day: 'numeric', month: 'short' }) : ''}</span>`).join('')}</div>
       </div>
       ${avg ? `<p class="weeks-note"><span class="avg-key"></span>Average ${avg} sets a week before this one</p>` : ''}`;
   }
@@ -914,6 +920,14 @@
         <div class="seg seg-wide">
           <button type="button" data-unit="kg" aria-pressed="${db.unit === 'kg'}">Kilograms</button>
           <button type="button" data-unit="lb" aria-pressed="${db.unit === 'lb'}">Pounds</button>
+        </div>
+      </section>
+      <section class="setting">
+        <h2>Language</h2>
+        <p class="muted">Choose the language Setbook is shown in. Exercise names stay in English, as most gyms use them.</p>
+        <div class="seg seg-wide" translate="no">
+          <button type="button" data-lang="en" aria-pressed="${curLang() === 'en'}">English</button>
+          <button type="button" data-lang="cs" aria-pressed="${curLang() === 'cs'}">Čeština</button>
         </div>
       </section>
 
@@ -1122,7 +1136,7 @@
   function bodyMapSvg(det, label) {
     return `<svg class="bodymap" viewBox="0 0 420 452" role="img" aria-label="${esc(label)}">
         ${figureG('front', det)}${figureG('back', det, 220)}
-        <text class="bm-cap" x="100" y="450" text-anchor="middle">Front</text><text class="bm-cap" x="320" y="450" text-anchor="middle">Back</text>
+        <text class="bm-cap" x="100" y="450" text-anchor="middle">Front</text><text class="bm-cap" x="320" y="450" text-anchor="middle" data-cs="Zezadu">Back</text>
       </svg>`;
   }
   // A close-up of the area the main muscles sit in, on whichever side shows more of them
@@ -1945,7 +1959,7 @@
     if (acct.offline) return n ? `Offline. ${n} change${n === 1 ? '' : 's'} will sync when you're back online.` : 'Offline. Your log still works and will sync when you reconnect.';
     if (acct.error) return `Sync problem: ${acct.error}`;
     if (n) return `${n} change${n === 1 ? '' : 's'} waiting to sync.`;
-    if (acct.lastSync) return `Everything is synced. Last checked ${new Date(acct.lastSync).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}.`;
+    if (acct.lastSync) return `Everything is synced. Last checked ${new Date(acct.lastSync).toLocaleTimeString(LOC(), { hour: 'numeric', minute: '2-digit' })}.`;
     return 'Everything is synced.';
   }
 
@@ -2528,7 +2542,23 @@
   }
 
   function syncUnitButtons() {
-    $$('.unit-switch button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.unit === db.unit));
+    $$('.unit-switch button[data-unit]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.unit === db.unit));
+  }
+
+  // ---------- language ----------
+  const curLang = () => (window.SETBOOK_I18N ? window.SETBOOK_I18N.lang : 'en');
+  function syncLangButtons() {
+    $$('[data-lang]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.lang === curLang()));
+  }
+  function setLang(lang) {
+    if (!window.SETBOOK_I18N || lang === curLang()) return;
+    window.SETBOOK_I18N.set(lang);
+    // Rebuild what was drawn with the old language: search words, filters, the account button and the page
+    buildIndex();
+    renderFilters();
+    renderAccount();
+    syncLangButtons();
+    route();
   }
 
   function setUnit(u) {
@@ -2700,6 +2730,8 @@
   document.addEventListener('click', (ev) => {
     const u = ev.target.closest('[data-unit]');
     if (u) { setUnit(u.dataset.unit); return; }
+    const lg = ev.target.closest('[data-lang]');
+    if (lg) { setLang(lg.dataset.lang); return; }
     const a = ev.target.closest('[data-act]');
     if (!a) return;
     const act = a.dataset.act;
@@ -2979,6 +3011,7 @@
   buildIndex();
   renderFilters();
   syncUnitButtons();
+  syncLangButtons();
   window.addEventListener('hashchange', route);
   $('#acct-btn').addEventListener('click', () => {
     if (acct.user) location.hash = '#/settings';
